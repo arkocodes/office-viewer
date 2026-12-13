@@ -1,0 +1,4066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17171b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Office Viewer</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: #0b0b0d; color: #e9e9ec;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+#app { display: flex; flex-direction: column; height: 100dvh; }
+
+header {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  background: #17171b; border-bottom: 1px solid #26262c;
+}
+header .ttl {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: #f0f0f3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+header .sub { font-size: 10px; color: #7c7c88; font-weight: 400; }
+
+button {
+  font: inherit; font-size: 13px; color: #e9e9ec; background: #26262c;
+  border: 1px solid #34343c; border-radius: 9px; padding: 7px 11px; cursor: pointer;
+  min-height: 36px;
+}
+button:active { background: #33333c; }
+button:disabled { opacity: .35; }
+button.primary { background: #2f6fd0; border-color: #3a7ee0; color: #fff; font-weight: 600; }
+
+#viewport {
+  flex: 1; position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 40%, #14141a, #08080a 75%);
+  touch-action: none;
+}
+#slideHost {
+  position: relative; background: #fff; flex: none;
+  box-shadow: 0 6px 30px rgba(0, 0, 0, .65);
+  will-change: transform;
+  transform-origin: 0 0;
+}
+
+#empty {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px;
+}
+#empty h1 { font-size: 17px; margin: 0; font-weight: 600; }
+#empty p { margin: 0; font-size: 13px; color: #9a9aa6; max-width: 30ch; line-height: 1.5; }
+
+footer {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  background: #17171b; border-top: 1px solid #26262c;
+}
+footer .counter { flex: 1; text-align: center; font-size: 13px; color: #b9b9c4; font-variant-numeric: tabular-nums; }
+footer .nav { min-width: 44px; font-size: 18px; line-height: 1; padding: 6px 10px; }
+
+#spinner {
+  position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border: 2.5px solid rgba(255,255,255,.18); border-top-color: #7aa7ff; border-radius: 50%;
+  opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+#spinner.on { opacity: 1; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#drop {
+  position: absolute; inset: 10px; border: 2px dashed #3a7ee0; border-radius: 14px;
+  background: rgba(20,30,50,.85); display: none; align-items: center; justify-content: center;
+  font-size: 14px; color: #cfe0ff; pointer-events: none; z-index: 40;
+}
+#drop.on { display: flex; }
+
+#notes {
+  display: none; position: absolute; left: 0; right: 0; bottom: 0; max-height: 45%;
+  overflow: auto; padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  background: #1d1d23; border-top: 1px solid #303038; font-size: 13px; line-height: 1.5;
+  white-space: pre-wrap; z-index: 30;
+}
+#notes.on { display: block; }
+
+#sheet {
+  display: none; position: fixed; inset: 0; background: rgba(8,8,10,.96); z-index: 60;
+  flex-direction: column; padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+}
+#sheet.on { display: flex; }
+.sheethead { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 10px; font-size: 13px; color: #b9b9c4; }
+.grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.cell {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+  background: #1c1c22; border: 1px solid #2c2c34; border-radius: 10px; padding: 8px; min-height: 64px;
+}
+.cell .num { font-size: 11px; color: #7aa7ff; font-weight: 700; }
+.cell .lab { font-size: 11px; color: #cfcfd8; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+
+#errbox {
+  display: none; position: fixed; inset: 0; z-index: 80; padding: 30px 22px;
+  background: #14141a; flex-direction: column; justify-content: center; gap: 10px;
+}
+#errbox.on { display: flex; }
+#errbox h2 { font-size: 16px; margin: 0; }
+#errbox p { font-size: 13px; color: #f0a9a9; line-height: 1.5; margin: 0; word-break: break-word; }
+
+#stamp { position: absolute; right: 8px; bottom: 2px; font-size: 9px; color: #4a4a55; pointer-events: none; }
+
+/* ---------- rendered slide content ---------- */
+.stage, .sh { pointer-events: none; }
+.txb { pointer-events: none; }
+.txb .p { margin: 0; }
+.txb .r { white-space: inherit; }
+.unsup {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  font: 11px/1.4 system-ui, sans-serif; color: #888; background: #f3f3f5;
+  border: 1px dashed #c8c8d0; text-align: center; padding: 6px;
+}
+.err { padding: 20px; color: #b00; font: 13px/1.5 system-ui, sans-serif; }
+.tc { color: #000; }
+
+
+/* ---------- docx ---------- */
+.host { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; background: #0e0e11; }
+.douter { position: relative; width: 100%; }
+.dwrap { margin: 0 auto; transform-origin: top center; }
+.dpage {
+  position: relative; background: #fff; margin: 0 auto 18px;
+  box-shadow: 0 3px 14px rgba(0,0,0,.55); overflow: hidden;
+  font-kerning: normal;
+}
+.dcontent { position: absolute; overflow: hidden; }
+.dp { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.dp .dr { white-space: pre-wrap; }
+.dnum { color: inherit; }
+.dimg { max-width: 100%; vertical-align: bottom; }
+.dtbl { border-collapse: collapse; table-layout: fixed; margin: 2px 0; }
+.dtbl td { vertical-align: top; overflow-wrap: break-word; }
+.dtbl tr.thdr td { font-weight: 700; }
+.dhead, .dfoot { position: absolute; color: #666; font-size: 10px; pointer-events: none; }
+.dfoot { text-align: center; }
+.dbrk { height: 0; }
+
+/* ---------- xlsx ---------- */
+.xscroll { position: absolute; inset: 0; overflow: auto; background: #fff; -webkit-overflow-scrolling: touch; }
+.xinner { display: inline-block; min-width: 100%; }
+.xtbl {
+  border-collapse: collapse; table-layout: fixed;
+  font: 13px/1.3 Calibri, Carlito, "Segoe UI", Roboto, sans-serif; color: #111;
+  background: #fff;
+}
+.xtbl td, .xtbl th { border: 1px solid #dcdcdc; padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xtbl th.xcol, .xtbl th.xrow {
+  position: sticky; background: #f1f1f3; color: #666; font-weight: 400; font-size: 11px;
+  text-align: center; z-index: 2; border-color: #cfcfcf;
+}
+.xtbl th.xcol { top: 0; }
+.xtbl th.xrow { left: 0; z-index: 3; width: 44px; min-width: 44px; }
+.xtbl th.xcorner { position: sticky; top: 0; left: 0; z-index: 4; background: #e6e6ea; border-color: #cfcfcf; }
+.xtbl.nogrid td, .xtbl.nogrid th { border-color: transparent; }
+.xnote { position: absolute; left: 8px; bottom: 6px; background: rgba(0,0,0,.72); color: #fff;
+  font: 11px/1.4 system-ui, sans-serif; padding: 4px 8px; border-radius: 6px; }
+.xerr { padding: 20px; color: #b00; font: 13px system-ui, sans-serif; }
+
+/* ---------- footer bits ---------- */
+#tabs { display: none; gap: 4px; overflow-x: auto; max-width: 46vw; align-items: center; }
+.tab {
+  font-size: 11px; padding: 4px 9px; min-height: 30px; border-radius: 7px;
+  background: #1e1e24; border: 1px solid #2c2c34; white-space: nowrap; color: #c9c9d2;
+}
+.tab.on { background: #2f6fd0; border-color: #3a7ee0; color: #fff; font-weight: 600; }
+.zm { min-width: 34px; padding: 4px 8px; font-size: 15px; line-height: 1; }
+.zl { font-size: 10px; color: #8f8f9c; min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+
+</style>
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="application-name" content="Office Viewer">
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="openBtn" class="primary">Open</button>
+    <div class="ttl"><div id="doctitle">Office Viewer</div><div class="sub" id="subtitle">.docx &middot; .xlsx &middot; .pptx</div></div>
+    <button id="listBtn">Pages</button>
+  </header>
+
+  <div id="viewport">
+    <div id="docxHost" class="host" style="display:none"></div>
+    <div id="xlsxHost" class="host" style="display:none"></div>
+    <div id="slideHost" style="display:none"></div>
+    <div id="empty">
+      <h1>Open a document</h1>
+      <p>Word, Excel and PowerPoint files are read on this device — nothing is uploaded, and it works offline once saved.</p>
+      <button id="openBtn2" class="primary">Choose a file</button>
+    </div>
+    <div id="spinner"></div>
+    <div id="drop">Drop the file here</div>
+    <div id="notes"></div>
+  </div>
+
+  <footer>
+    <button id="prev" class="nav" aria-label="Previous">&lsaquo;</button>
+    <div class="counter" id="counter">&ndash;</div>
+    <div id="tabs"></div>
+    <button id="zoomOut" class="zm" aria-label="Zoom out">&minus;</button>
+    <span id="zoomLbl" class="zl">100%</span>
+    <button id="zoomIn" class="zm" aria-label="Zoom in">+</button>
+    <button id="notesBtn" aria-label="Speaker notes">Notes</button>
+    <button id="next" class="nav" aria-label="Next">&rsaquo;</button>
+  </footer>
+  <span id="stamp"></span>
+</div>
+
+<div id="sheet"></div>
+<div id="errbox"></div>
+<input id="file" type="file" style="display:none"
+  accept=".docx,.docm,.dotx,.xlsx,.xlsm,.xltx,.pptx,.pptm,.ppsx,.potx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+
+<script>
+(function(){
+
+/* ==== core.js ==== */
+/* ===================================================================
+   core.js — zip reader, xml helpers, package/theme/colour resolution
+   =================================================================== */
+'use strict';
+
+var NS_SVG = 'http://www.w3.org/2000/svg';
+var EMU_IN = 914400;
+var EMU_PT = 12700;
+
+/* ---------- dom helpers ---------- */
+function mk(tag, cls, parent) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function sv(tag, attrs, parent) {
+  var e = document.createElementNS(NS_SVG, tag);
+  if (attrs) for (var k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function kids(n, name) {
+  var r = [];
+  if (!n) return r;
+  for (var c = n.firstElementChild; c; c = c.nextElementSibling)
+    if (!name || c.localName === name) r.push(c);
+  return r;
+}
+function kid(n, name) {
+  if (!n) return null;
+  for (var c = n.firstElementChild; c; c = c.nextElementSibling)
+    if (c.localName === name) return c;
+  return null;
+}
+function deepp(n, name) {
+  if (!n) return null;
+  var r = n.getElementsByTagNameNS('*', name);
+  return r && r.length ? r[0] : null;
+}
+function deepl(n, name) {
+  if (!n) return [];
+  return Array.prototype.slice.call(n.getElementsByTagNameNS('*', name));
+}
+function num(v, d) { var n = parseFloat(v); return isFinite(n) ? n : d; }
+var NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+function at(n, a, d) {
+  if (!n) return d;
+  var v = n.getAttribute(a);
+  if (v != null) return v;
+  if (n.getAttributeNS) {                      /* Word prefixes its attributes: w:val */
+    v = n.getAttributeNS(NS_W, a);
+    if (v != null) return v;
+  }
+  return d;
+}
+function flag(n, a) { var v = at(n, a, null); return v === '1' || v === 'true'; }
+var NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+/* relationship-id attribute (r:embed, r:id, r:dm ...) */
+function rid(n, local) {
+  if (!n) return null;
+  return n.getAttributeNS(NS_R, local) || n.getAttribute('r:' + local) || null;
+}
+
+/* ---------- colour ---------- */
+function hex2rgb(h) {
+  h = String(h || '000000').replace('#', '');
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  var v = parseInt(h.slice(0, 6), 16);
+  if (!isFinite(v)) v = 0;
+  return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255, a: 1 };
+}
+function cssCol(c) {
+  if (!c) return 'transparent';
+  var a = c.a == null ? 1 : c.a;
+  return 'rgba(' + Math.round(c.r) + ',' + Math.round(c.g) + ',' + Math.round(c.b) + ',' + (Math.round(a * 1000) / 1000) + ')';
+}
+function rgb2hsl(c) {
+  var r = c.r / 255, g = c.g / 255, b = c.b / 255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), h = 0, s = 0, l = (mx + mn) / 2, d = mx - mn;
+  if (d) {
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0));
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  return { h: h, s: s, l: l, a: c.a == null ? 1 : c.a };
+}
+function hsl2rgb(h) {
+  var c = (1 - Math.abs(2 * h.l - 1)) * h.s, x = c * (1 - Math.abs(((h.h / 60) % 2) - 1)), m = h.l - c / 2, r = 0, g = 0, b = 0;
+  var hp = ((h.h % 360) + 360) % 360;
+  if (hp < 60) { r = c; g = x; } else if (hp < 120) { r = x; g = c; }
+  else if (hp < 180) { g = c; b = x; } else if (hp < 240) { g = x; b = c; }
+  else if (hp < 300) { r = x; b = c; } else { r = c; b = x; }
+  return { r: (r + m) * 255, g: (g + m) * 255, b: (b + m) * 255, a: h.a };
+}
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+var PRST_COLORS = {
+  black: '000000', white: 'FFFFFF', red: 'FF0000', green: '008000', blue: '0000FF',
+  yellow: 'FFFF00', cyan: '00FFFF', magenta: 'FF00FF', gray: '808080', grey: '808080',
+  darkGray: 'A9A9A9', lightGray: 'D3D3D3', orange: 'FFA500', purple: '800080',
+  navy: '000080', teal: '008080', silver: 'C0C0C0', maroon: '800000', olive: '808000',
+  lime: '00FF00', aqua: '00FFFF', fuchsia: 'FF00FF', brown: 'A52A2A', pink: 'FFC0CB',
+  gold: 'FFD700', violet: 'EE82EE', indigo: '4B0082', coral: 'FF7F50', salmon: 'FA8072',
+  khaki: 'F0E68C', beige: 'F5F5DC', ivory: 'FFFFF0', tan: 'D2B48C', turquoise: '40E0D0'
+};
+var SYS_COLORS = { windowText: '000000', window: 'FFFFFF', highlightText: 'FFFFFF', highlight: '0078D7', btnFace: 'F0F0F0', btnText: '000000', grayText: '808080', menuText: '000000' };
+
+function applyColorMods(node, col, phClr) {
+  var hsl = null;
+  kids(node).forEach(function (m) {
+    var v = num(at(m, 'val', 0), 0) / 100000;
+    switch (m.localName) {
+      case 'alpha': col.a = clamp01(col.a * v); break;
+      case 'alphaMod': col.a = clamp01(col.a * v); break;
+      case 'alphaOff': col.a = clamp01(col.a + v); break;
+      case 'lumMod': hsl = hsl || rgb2hsl(col); hsl.l = clamp01(hsl.l * v); col = hsl2rgb(hsl); col.a = hsl.a; break;
+      case 'lumOff': hsl = hsl || rgb2hsl(col); hsl.l = clamp01(hsl.l + v); col = hsl2rgb(hsl); col.a = hsl.a; break;
+      case 'satMod': hsl = hsl || rgb2hsl(col); hsl.s = clamp01(hsl.s * v); col = hsl2rgb(hsl); col.a = hsl.a; break;
+      case 'hueOff': hsl = hsl || rgb2hsl(col); hsl.h += v * 360; col = hsl2rgb(hsl); col.a = hsl.a; break;
+      case 'hueMod': hsl = hsl || rgb2hsl(col); hsl.h *= v; col = hsl2rgb(hsl); col.a = hsl.a; break;
+      case 'tint':
+        col = { r: col.r + (255 - col.r) * v, g: col.g + (255 - col.g) * v, b: col.b + (255 - col.b) * v, a: col.a };
+        break;
+      case 'shade':
+        col = { r: col.r * v, g: col.g * v, b: col.b * v, a: col.a };
+        break;
+      case 'comp':
+        col = { r: 255 - col.r, g: 255 - col.g, b: 255 - col.b, a: col.a }; break;
+      case 'inv':
+        col = { r: 255 - col.r, g: 255 - col.g, b: 255 - col.b, a: col.a }; break;
+      case 'gray': {
+        var y = 0.3 * col.r + 0.59 * col.g + 0.11 * col.b;
+        col = { r: y, g: y, b: y, a: col.a }; break;
+      }
+    }
+  });
+  return col;
+}
+
+/* Resolve a colour element (srgbClr/schemeClr/...) to {r,g,b,a} */
+function resolveColorNode(node, ctx, phClr) {
+  if (!node) return null;
+  var ln = node.localName, hex = '000000';
+  if (ln === 'srgbClr') hex = at(node, 'val', '000000');
+  else if (ln === 'sysClr') hex = at(node, 'lastClr', SYS_COLORS[at(node, 'val', 'windowText')] || '000000');
+  else if (ln === 'schemeClr') {
+    var v = at(node, 'val', 'tx1');
+    if (v === 'phClr') hex = phClr || '000000';
+    else hex = ctx ? ctx.themeColor(v) : '000000';
+  } else if (ln === 'prstClr') hex = PRST_COLORS[at(node, 'val', 'black')] || '000000';
+  else if (ln === 'scrgbClr') {
+    return applyColorMods(node, {
+      r: num(at(node, 'r'), 0) / 100000 * 255,
+      g: num(at(node, 'g'), 0) / 100000 * 255,
+      b: num(at(node, 'b'), 0) / 100000 * 255, a: 1
+    }, phClr);
+  } else if (ln === 'hslClr') {
+    var hh = num(at(node, 'hue'), 0) / 60000, ss = num(at(node, 'sat'), 0) / 100000, ll = num(at(node, 'lum'), 0) / 100000;
+    return applyColorMods(node, hsl2rgb({ h: hh, s: ss, l: ll, a: 1 }), phClr);
+  } else return null;
+  return applyColorMods(node, hex2rgb(hex), phClr);
+}
+/* colour from a container that holds one colour child (solidFill etc.) */
+function colorOf(container, ctx, phClr) {
+  if (!container) return null;
+  var c = container.firstElementChild;
+  return c ? resolveColorNode(c, ctx, phClr) : null;
+}
+
+/* ---------- zip ---------- */
+function Zip(buf) {
+  this.buf = buf;
+  this.dv = new DataView(buf);
+  this.u8 = new Uint8Array(buf);
+  this.map = new Map();
+  this.cache = new Map();
+  this._scan();
+}
+Zip.prototype._scan = function () {
+  var dv = this.dv, u8 = this.u8, len = this.buf.byteLength, i;
+  var eocd = -1;
+  for (i = len - 22; i >= Math.max(0, len - 66000); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('This is not a ZIP-based Office file (no package directory found).');
+  var count = dv.getUint16(eocd + 10, true);
+  var cdOff = dv.getUint32(eocd + 16, true);
+  if (cdOff === 0xffffffff || count === 0xffff) {           /* zip64 */
+    for (i = eocd - 20; i >= 0; i--) if (dv.getUint32(i, true) === 0x07064b50) break;
+    if (i >= 0) {
+      var z64 = Number(dv.getBigUint64(i + 8, true));
+      if (dv.getUint32(z64, true) === 0x06064b50) {
+        count = Number(dv.getBigUint64(z64 + 32, true));
+        cdOff = Number(dv.getBigUint64(z64 + 48, true));
+      }
+    }
+  }
+  var p = cdOff;
+  for (i = 0; i < count; i++) {
+    if (p + 46 > len || dv.getUint32(p, true) !== 0x02014b50) break;
+    var method = dv.getUint16(p + 10, true);
+    var csize = dv.getUint32(p + 20, true);
+    var usize = dv.getUint32(p + 24, true);
+    var nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    var lho = dv.getUint32(p + 42, true);
+    var name = new TextDecoder('utf-8').decode(u8.subarray(p + 46, p + 46 + nlen)).replace(/\\/g, '/');
+    if (csize === 0xffffffff || usize === 0xffffffff || lho === 0xffffffff) {
+      var ex = p + 46 + nlen, exEnd = ex + elen;
+      while (ex + 4 <= exEnd) {
+        var id = dv.getUint16(ex, true), sz = dv.getUint16(ex + 2, true), q = ex + 4;
+        if (id === 1) {
+          if (usize === 0xffffffff) { usize = Number(dv.getBigUint64(q, true)); q += 8; }
+          if (csize === 0xffffffff) { csize = Number(dv.getBigUint64(q, true)); q += 8; }
+          if (lho === 0xffffffff) { lho = Number(dv.getBigUint64(q, true)); q += 8; }
+        }
+        ex += 4 + sz;
+      }
+    }
+    this.map.set(name, { method: method, csize: csize, usize: usize, lho: lho });
+    p += 46 + nlen + elen + clen;
+  }
+  if (!this.map.size) throw new Error('Empty archive.');
+};
+Zip.prototype.has = function (n) { return this.map.has(n); };
+Zip.prototype.raw = async function (name) {
+  if (this.cache.has(name)) return this.cache.get(name);
+  var e = this.map.get(name);
+  if (!e) return null;
+  var dv = this.dv, u8 = this.u8;
+  if (dv.getUint32(e.lho, true) !== 0x04034b50) throw new Error('Corrupt zip entry ' + name);
+  var nlen = dv.getUint16(e.lho + 26, true), elen = dv.getUint16(e.lho + 28, true);
+  var start = e.lho + 30 + nlen + elen;
+  var data = u8.subarray(start, start + e.csize);
+  var out;
+  if (e.method === 0) out = data;
+  else if (e.method === 8) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot unzip. Use a current Chrome/Safari/Firefox.');
+    var ds = new DecompressionStream('deflate-raw');
+    var stream = new Blob([data]).stream().pipeThrough(ds);
+    out = new Uint8Array(await new Response(stream).arrayBuffer());
+  } else throw new Error('Unsupported compression method ' + e.method);
+  this.cache.set(name, out);
+  return out;
+};
+Zip.prototype.text = async function (name) {
+  var b = await this.raw(name);
+  if (!b) return null;
+  return new TextDecoder('utf-8').decode(b);
+};
+
+/* ---------- package ---------- */
+function dirname(p) { var i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i + 1); }
+function basename(p) { var i = p.lastIndexOf('/'); return i < 0 ? p : p.slice(i + 1); }
+function relsPath(p) { return dirname(p) + '_rels/' + basename(p) + '.rels'; }
+function resolveTarget(base, t) {
+  if (!t) return t;
+  if (t.charAt(0) === '/') return t.slice(1);
+  var parts = (dirname(base) + t).split('/'), out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var s = parts[i];
+    if (s === '' || s === '.') continue;
+    if (s === '..') { out.pop(); continue; }
+    out.push(s);
+  }
+  return out.join('/');
+}
+function parseXml(text) {
+  var d = new DOMParser().parseFromString(text, 'application/xml');
+  var root = d.documentElement;
+  if (!root || root.localName === 'parsererror' || d.getElementsByTagName('parsererror').length)
+    throw new Error('Malformed XML in package');
+  return root;
+}
+var MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp',
+  svg: 'image/svg+xml', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff', emf: 'image/emf', wmf: 'image/wmf'
+};
+function mimeOf(p) { return MIME[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream'; }
+function b64(u8) {
+  var s = '', chunk = 0x8000;
+  for (var i = 0; i < u8.length; i += chunk)
+    s += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+  return btoa(s);
+}
+
+function Pkg(zip) {
+  this.zip = zip;
+  this.xmlCache = new Map();
+  this.relsCache = new Map();
+  this.mediaCache = new Map();
+}
+Pkg.prototype.text = async function (p) {
+  if (!p) return null;
+  if (this.xmlCache.has(p)) return this.xmlCache.get(p);
+  var t = null;
+  try { t = await this.zip.text(p); } catch (e) { t = null; }
+  this.xmlCache.set(p, t);
+  return t;
+};
+Pkg.prototype.xml = async function (p) {
+  var t = await this.text(p);
+  if (!t) return null;
+  try { return parseXml(t); } catch (e) { return null; }
+};
+Pkg.prototype.rels = async function (p) {
+  if (this.relsCache.has(p)) return this.relsCache.get(p);
+  var m = new Map(), root = await this.xml(relsPath(p));
+  if (root) kids(root, 'Relationship').forEach(function (r) {
+    m.set(at(r, 'Id'), {
+      target: at(r, 'TargetMode') === 'External' ? at(r, 'Target') : resolveTarget(p, at(r, 'Target', '')),
+      type: at(r, 'Type', ''),
+      external: at(r, 'TargetMode') === 'External'
+    });
+  });
+  this.relsCache.set(p, m);
+  return m;
+};
+Pkg.prototype.relOf = async function (p, rid) {
+  if (!rid) return null;
+  var m = await this.rels(p);
+  return m.get(rid) || null;
+};
+Pkg.prototype.mediaUrl = async function (p) {
+  if (this.mediaCache.has(p)) return this.mediaCache.get(p);
+  var b = null;
+  try { b = await this.zip.raw(p); } catch (e) { b = null; }
+  var url = b ? 'data:' + mimeOf(p) + ';base64,' + b64(b) : null;
+  this.mediaCache.set(p, url);
+  return url;
+};
+
+/* ---------- theme ---------- */
+function Theme(root) {
+  this.colors = {};
+  this.fonts = { major: 'Calibri', minor: 'Calibri' };
+  this.fillStyles = [];
+  this.lnStyles = [];
+  this.effectStyles = [];
+  this.bgFills = [];
+  if (!root) return;
+  var cs = deepp(root, 'clrScheme');
+  if (cs) {
+    kids(cs).forEach(function (k) {
+      var c = k.firstElementChild;
+      if (!c) return;
+      var col = null;
+      if (c.localName === 'srgbClr') col = at(c, 'val');
+      else if (c.localName === 'sysClr') col = at(c, 'lastClr', SYS_COLORS[at(c, 'val', 'window')] || '000000');
+      if (col) this.colors[k.localName] = col;
+    }, this);
+  }
+  var fs = deepp(root, 'fontScheme');
+  if (fs) {
+    var mj = deepp(fs, 'majorFont'), mn = deepp(fs, 'minorFont');
+    var l1 = mj && deepp(mj, 'latin'), l2 = mn && deepp(mn, 'latin');
+    if (l1 && at(l1, 'typeface')) this.fonts.major = at(l1, 'typeface');
+    if (l2 && at(l2, 'typeface')) this.fonts.minor = at(l2, 'typeface');
+  }
+  var fmt = deepp(root, 'fmtScheme');
+  if (fmt) {
+    var f = kid(fmt, 'fillStyleLst'); if (f) this.fillStyles = kids(f);
+    var l = kid(fmt, 'lnStyleLst'); if (l) this.lnStyles = kids(l);
+    var e = kid(fmt, 'effectStyleLst'); if (e) this.effectStyles = kids(e);
+  }
+  var bgs = deepp(root, 'bgFillStyleLst');
+  if (bgs) this.bgFills = kids(bgs);
+}
+Theme.prototype.get = function (name) {
+  var v = this.colors[name];
+  if (v) return v;
+  var alias = { tx1: 'dk1', tx2: 'dk2', bg1: 'lt1', bg2: 'lt2', dk1: 'tx1', lt1: 'bg1', dk2: 'tx2', lt2: 'bg2' };
+  if (alias[name] && this.colors[alias[name]]) return this.colors[alias[name]];
+  var fallback = {
+    dk1: '000000', lt1: 'FFFFFF', dk2: '44546A', lt2: 'E7E6E6',
+    accent1: '4472C4', accent2: 'ED7D31', accent3: 'A5A5A5', accent4: 'FFC000',
+    accent5: '5B9BD5', accent6: '70AD47', hlink: '0563C1', folHlink: '954F72'
+  };
+  return fallback[name] || '000000';
+};
+
+/* clrMap from master (bg1->lt1 etc.) */
+function ColorCtx(theme, clrMap) {
+  this.theme = theme;
+  this.clrMap = clrMap || {};
+}
+ColorCtx.prototype.themeColor = function (name) {
+  var mapped = this.clrMap[name] || name;
+  return this.theme.get(mapped);
+};
+
+/* ---------- gradient / fill helpers ---------- */
+function gradientStops(gradFill, ctx, phClr) {
+  var gsLst = kid(gradFill, 'gsLst'), out = [];
+  if (gsLst) kids(gsLst, 'gs').forEach(function (gs) {
+    var c = colorOf(gs, ctx, phClr);
+    if (c) out.push({ pos: num(at(gs, 'pos'), 0) / 100000, color: c });
+  });
+  if (!out.length) out = [{ pos: 0, color: hex2rgb('FFFFFF') }, { pos: 1, color: hex2rgb('000000') }];
+  out.sort(function (a, b) { return a.pos - b.pos; });
+  return out;
+}
+function gradientAngle(gradFill) {
+  var lin = kid(gradFill, 'lin');
+  if (lin) return num(at(lin, 'ang'), 0) / 60000;
+  var path = kid(gradFill, 'path');
+  return path ? null : 0;
+}
+/* Build a CSS background-image string for a gradient */
+function cssGradient(gradFill, ctx, phClr) {
+  var stops = gradientStops(gradFill, ctx, phClr).map(function (s) {
+    return cssCol(s.color) + ' ' + Math.round(s.pos * 1000) / 10 + '%';
+  });
+  var ang = gradientAngle(gradFill);
+  if (ang == null) return 'radial-gradient(ellipse farthest-corner at 50% 50%, ' + stops.join(',') + ')';
+  return 'linear-gradient(' + (90 + ang) + 'deg, ' + stops.join(',') + ')';
+}
+
+/* ==== shapes.js ==== */
+/* ===================================================================
+   shapes.js — preset / custom geometry, fills, strokes, arrowheads
+   =================================================================== */
+
+function f2(v) { return Math.round(v * 100) / 100; }
+function pts(list) {
+  return list.map(function (p, i) { return (i ? 'L' : 'M') + f2(p[0]) + ',' + f2(p[1]); }).join(' ') + ' Z';
+}
+function rrPath(w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (r <= 0.01) return 'M0,0 H' + f2(w) + ' V' + f2(h) + ' H0 Z';
+  return 'M' + f2(r) + ',0 H' + f2(w - r) + ' A' + f2(r) + ',' + f2(r) + ' 0 0 1 ' + f2(w) + ',' + f2(r) +
+    ' V' + f2(h - r) + ' A' + f2(r) + ',' + f2(r) + ' 0 0 1 ' + f2(w - r) + ',' + f2(h) +
+    ' H' + f2(r) + ' A' + f2(r) + ',' + f2(r) + ' 0 0 1 0,' + f2(h - r) +
+    ' V' + f2(r) + ' A' + f2(r) + ',' + f2(r) + ' 0 0 1 ' + f2(r) + ',0 Z';
+}
+function ellipsePath(w, h) {
+  var rx = w / 2, ry = h / 2;
+  return 'M0,' + f2(ry) + ' A' + f2(rx) + ',' + f2(ry) + ' 0 1 1 ' + f2(w) + ',' + f2(ry) +
+    ' A' + f2(rx) + ',' + f2(ry) + ' 0 1 1 0,' + f2(ry) + ' Z';
+}
+function ngonPts(w, h, n, rotDeg) {
+  var cx = w / 2, cy = h / 2, out = [], rot = (rotDeg == null ? -90 : rotDeg) * Math.PI / 180;
+  for (var i = 0; i < n; i++) {
+    var a = rot + i * 2 * Math.PI / n;
+    out.push([cx + Math.cos(a) * cx, cy + Math.sin(a) * cy]);
+  }
+  return out;
+}
+function starPts(w, h, n, inner) {
+  var cx = w / 2, cy = h / 2, out = [], rot = -Math.PI / 2;
+  for (var i = 0; i < n * 2; i++) {
+    var a = rot + i * Math.PI / n, r = (i % 2) ? inner : 1;
+    out.push([cx + Math.cos(a) * cx * r, cy + Math.sin(a) * cy * r]);
+  }
+  return out;
+}
+function arrowPath(w, h, dir, shaftFrac, headFrac) {
+  var s = (shaftFrac == null ? 0.5 : shaftFrac) / 2;          /* half shaft */
+  var hd = Math.min(w, h) * (headFrac == null ? 0.5 : headFrac);
+  var cx, cy, p;
+  if (dir === 'right' || dir === 'left') {
+    hd = Math.min(hd, w * 0.9); cy = h / 2;
+    var x0 = dir === 'right' ? 0 : w, x1 = dir === 'right' ? w : 0, xb = dir === 'right' ? w - hd : hd;
+    p = [[x0, cy - h * s], [xb, cy - h * s], [xb, cy - h / 2], [x1, cy], [xb, cy + h / 2], [xb, cy + h * s], [x0, cy + h * s]];
+  } else {
+    hd = Math.min(hd, h * 0.9); cx = w / 2;
+    var y0 = dir === 'down' ? 0 : h, y1 = dir === 'down' ? h : 0, yb = dir === 'down' ? h - hd : hd;
+    p = [[cx - w * s, y0], [cx - w * s, yb], [cx - w / 2, yb], [cx, y1], [cx + w / 2, yb], [cx + w * s, yb], [cx + w * s, y0]];
+  }
+  return pts(p);
+}
+
+/* preset geometry -> SVG path (local coords 0..w, 0..h) */
+function presetPath(name, w, h, av) {
+  var ss = Math.min(w, h);
+  function a(i, d) { return (av && av[i] != null ? av[i] : d) / 100000; }
+  switch (name) {
+    case 'rect': case 'flowChartProcess': case 'flowChartPredefinedProcess':
+    case 'flowChartAlternateProcess': case 'actionButtonBlank': case 'plaqueX':
+      return 'M0,0 H' + f2(w) + ' V' + f2(h) + ' H0 Z';
+    case 'roundRect': case 'flowChartTerminator': case 'actionButtonHome':
+      return rrPath(w, h, ss * a('adj', 16667));
+    case 'round2SameRect': case 'round2DiagRect':
+      return rrPath(w, h, ss * a('adj1', 16667));
+    case 'snip1Rect': case 'snip2SameRect': case 'snip2DiagRect': case 'snipRoundRect': {
+      var c = ss * a('adj', 16667);
+      return 'M' + f2(c) + ',0 H' + f2(w) + ' V' + f2(h - c) + ' L' + f2(w - c) + ',' + f2(h) + ' H0 V' + f2(c) + ' Z';
+    }
+    case 'ellipse': case 'flowChartConnector': case 'actionButtonInformation':
+      return ellipsePath(w, h);
+    case 'donut': {
+      var t = ss * a('adj', 25000) / 2;
+      return ellipsePath(w, h) + ' ' + ellipsePath(Math.max(0.01, w - 2 * t), Math.max(0.01, h - 2 * t))
+        .replace(/(-?[\d.]+),(-?[\d.]+)/g, function (m, x, y) { return f2(parseFloat(x) + t) + ',' + f2(parseFloat(y) + t); });
+    }
+    case 'triangle': case 'flowChartExtract':
+      return pts([[w / 2, 0], [w, h], [0, h]]);
+    case 'rtTriangle':
+      return pts([[0, 0], [0, h], [w, h]]);
+    case 'diamond': case 'flowChartDecision':
+      return pts([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]);
+    case 'parallelogram': case 'flowChartData': {
+      var ix = w * a('adj', 25000);
+      return pts([[ix, 0], [w, 0], [w - ix, h], [0, h]]);
+    }
+    case 'trapezoid': case 'flowChartManualInput': {
+      var jx = w * a('adj', 25000);
+      return pts([[jx, 0], [w - jx, 0], [w, h], [0, h]]);
+    }
+    case 'pentagon': return pts([[w / 2, 0], [w, h * 0.4], [w * 0.8, h], [w * 0.2, h], [0, h * 0.4]]);
+    case 'hexagon': case 'flowChartPreparation': {
+      var hx = Math.min(w * a('adj', 25000), w / 2);
+      return pts([[hx, 0], [w - hx, 0], [w, h / 2], [w - hx, h], [hx, h], [0, h / 2]]);
+    }
+    case 'heptagon': return pts(ngonPts(w, h, 7, -90));
+    case 'octagon': return pts(ngonPts(w, h, 8, -112.5));
+    case 'decagon': return pts(ngonPts(w, h, 10, -90));
+    case 'dodecagon': return pts(ngonPts(w, h, 12, -90));
+    case 'star4': return pts(starPts(w, h, 4, 0.35));
+    case 'star5': return pts(starPts(w, h, 5, 0.382));
+    case 'star6': return pts(starPts(w, h, 6, 0.577));
+    case 'star7': return pts(starPts(w, h, 7, 0.62));
+    case 'star8': return pts(starPts(w, h, 8, 0.7));
+    case 'star10': return pts(starPts(w, h, 10, 0.76));
+    case 'star12': return pts(starPts(w, h, 12, 0.8));
+    case 'star16': return pts(starPts(w, h, 16, 0.85));
+    case 'star24': return pts(starPts(w, h, 24, 0.9));
+    case 'star32': return pts(starPts(w, h, 32, 0.92));
+    case 'rightArrow': return arrowPath(w, h, 'right');
+    case 'leftArrow': return arrowPath(w, h, 'left');
+    case 'upArrow': return arrowPath(w, h, 'up');
+    case 'downArrow': return arrowPath(w, h, 'down');
+    case 'leftRightArrow': {
+      var hd = Math.min(w / 2.2, ss * 0.5), s = h / 4, cy = h / 2;
+      return pts([[0, cy], [hd, 0], [hd, cy - s], [w - hd, cy - s], [w - hd, 0], [w, cy], [w - hd, h], [w - hd, cy + s], [hd, cy + s], [hd, h]]);
+    }
+    case 'upDownArrow': {
+      var hd2 = Math.min(h / 2.2, ss * 0.5), s2 = w / 4, cx2 = w / 2;
+      return pts([[cx2, 0], [w, hd2], [cx2 + s2, hd2], [cx2 + s2, h - hd2], [w, h - hd2], [cx2, h], [0, h - hd2], [cx2 - s2, h - hd2], [cx2 - s2, hd2], [0, hd2]]);
+    }
+    case 'chevron': {
+      var chx = Math.min(w * 0.5, ss * 0.5) * (a('adj', 50000) * 2);
+      chx = Math.min(chx, w * 0.8);
+      return pts([[0, 0], [w - chx, 0], [w, h / 2], [w - chx, h], [0, h], [chx, h / 2]]);
+    }
+    case 'homePlate': {
+      var hp = Math.min(w * 0.5, ss * 0.5);
+      return pts([[0, 0], [w - hp, 0], [w, h / 2], [w - hp, h], [0, h]]);
+    }
+    case 'plus': case 'mathPlus': {
+      var t1 = ss * a('adj', 25000) / 2, t2 = w / 2, t3 = h / 2;
+      return pts([[t2 - t1, 0], [t2 + t1, 0], [t2 + t1, t3 - t1], [w, t3 - t1], [w, t3 + t1], [t2 + t1, t3 + t1],
+      [t2 + t1, h], [t2 - t1, h], [t2 - t1, t3 + t1], [0, t3 + t1], [0, t3 - t1], [t2 - t1, t3 - t1]]);
+    }
+    case 'mathMinus': {
+      var mt = ss * a('adj1', 23520) / 2, mv = h / 2;
+      return pts([[0, mv - mt], [w, mv - mt], [w, mv + mt], [0, mv + mt]]);
+    }
+    case 'mathMultiply': {
+      var mt2 = ss * a('adj1', 23520) / 2, cxm = w / 2, cym = h / 2;
+      return pts([[cxm - mt2, 0], [cxm, cym - mt2], [cxm + mt2, 0], [w, cym - mt2], [cxm + mt2, cym], [w, cym + mt2],
+      [cxm + mt2, h], [cxm, cym + mt2], [cxm - mt2, h], [0, cym + mt2], [cxm - mt2, cym], [0, cym - mt2]]);
+    }
+    case 'line': case 'straightConnector1':
+      return 'M0,0 L' + f2(w) + ',' + f2(h);
+    case 'bentConnector2': case 'bentConnector3': case 'bentConnector4': case 'bentConnector5':
+      return 'M0,0 L' + f2(w / 2) + ',0 L' + f2(w / 2) + ',' + f2(h) + ' L' + f2(w) + ',' + f2(h);
+    case 'curvedConnector2': case 'curvedConnector3': case 'curvedConnector4': case 'curvedConnector5':
+      return 'M0,0 C' + f2(w * 0.6) + ',0 ' + f2(w * 0.4) + ',' + f2(h) + ' ' + f2(w) + ',' + f2(h);
+    case 'wedgeRectCallout': {
+      var tw = w * 0.18, th = h * 0.18;
+      return pts([[0, 0], [w, 0], [w, h - th], [tw * 2, h - th], [tw, h], [tw, h - th], [0, h - th]]);
+    }
+    case 'wedgeRoundRectCallout': {
+      var r = ss * 0.16667, tw2 = w * 0.18, th2 = h * 0.18;
+      return rrPath(w, h - th2, r) + ' ' + pts([[tw2 * 2, h - th2], [tw2, h], [tw2, h - th2]]);
+    }
+    case 'cloud': {
+      var q = [[0.25, 0.75], [0.05, 0.6], [0.1, 0.35], [0.3, 0.25], [0.42, 0.05], [0.65, 0.1], [0.8, 0.25],
+      [0.98, 0.4], [0.9, 0.65], [0.95, 0.85], [0.7, 0.95], [0.45, 0.9], [0.3, 0.98]];
+      var d = 'M' + f2(q[0][0] * w) + ',' + f2(q[0][1] * h);
+      for (var i = 1; i < q.length; i++) {
+        var pr = q[i - 1], cu = q[i];
+        d += ' Q' + f2((pr[0] + cu[0]) / 2 * w + 0.06 * w) + ',' + f2((pr[1] + cu[1]) / 2 * h - 0.05 * h) + ' ' + f2(cu[0] * w) + ',' + f2(cu[1] * h);
+      }
+      return d + ' Z';
+    }
+    case 'heart': {
+      var d2 = 'M' + f2(w / 2) + ',' + f2(h * 0.95);
+      d2 += ' C' + f2(-w * 0.2) + ',' + f2(h * 0.55) + ' ' + f2(w * 0.1) + ',' + f2(-h * 0.1) + ' ' + f2(w / 2) + ',' + f2(h * 0.28);
+      d2 += ' C' + f2(w * 0.9) + ',' + f2(-h * 0.1) + ' ' + f2(w * 1.2) + ',' + f2(h * 0.55) + ' ' + f2(w / 2) + ',' + f2(h * 0.95) + ' Z';
+      return d2;
+    }
+    case 'flowChartDocument': {
+      return 'M0,0 H' + f2(w) + ' V' + f2(h * 0.82) + ' C' + f2(w * 0.75) + ',' + f2(h * 1.05) + ' ' + f2(w * 0.25) + ',' + f2(h * 0.62) +
+        ' 0,' + f2(h * 0.82) + ' Z';
+    }
+    case 'flowChartMultidocument': {
+      return 'M0,' + f2(h * 0.15) + ' H' + f2(w * 0.85) + ' V' + f2(h * 0.85) + ' H0 Z';
+    }
+    case 'frame': {
+      var fr = ss * 0.125;
+      return 'M0,0 H' + f2(w) + ' V' + f2(h) + ' H0 Z M' + f2(fr) + ',' + f2(fr) + ' V' + f2(h - fr) + ' H' + f2(w - fr) + ' V' + f2(fr) + ' Z';
+    }
+    case 'halfFrame':
+      return 'M0,0 H' + f2(w) + ' V' + f2(h) + ' H0 Z M' + f2(w * 0.25) + ',' + f2(h * 0.25) + ' V' + f2(h * 0.75) + ' H' + f2(w * 0.75) + ' Z';
+    default:
+      return 'M0,0 H' + f2(w) + ' V' + f2(h) + ' H0 Z';
+  }
+}
+
+/* custom geometry (a:custGeom) */
+function customPath(custGeom, w, h) {
+  var pl = kid(custGeom, 'pathLst');
+  if (!pl) return null;
+  var out = [];
+  kids(pl, 'path').forEach(function (p) {
+    var pw = num(at(p, 'w'), w) || w, ph = num(at(p, 'h'), h) || h;
+    var sx = pw ? w / pw : 1, sy = ph ? h / ph : 1;
+    function X(v) { return f2(num(v, 0) * sx); }
+    function Y(v) { return f2(num(v, 0) * sy); }
+    var d = '';
+    kids(p).forEach(function (c) {
+      var ln = c.localName;
+      if (ln === 'moveTo') { var pt = kid(c, 'pt'); d += 'M' + X(at(pt, 'x')) + ',' + Y(at(pt, 'y')); }
+      else if (ln === 'lnTo') { var pt2 = kid(c, 'pt'); d += 'L' + X(at(pt2, 'x')) + ',' + Y(at(pt2, 'y')); }
+      else if (ln === 'cubicBezTo') {
+        d += 'C' + kids(c, 'pt').map(function (q) { return X(at(q, 'x')) + ',' + Y(at(q, 'y')); }).join(' ');
+      } else if (ln === 'quadBezTo') {
+        d += 'Q' + kids(c, 'pt').map(function (q) { return X(at(q, 'x')) + ',' + Y(at(q, 'y')); }).join(' ');
+      } else if (ln === 'arcTo') {
+        var wr = num(at(c, 'wR'), 0) * sx, hr = num(at(c, 'hR'), 0) * sy;
+        var st = num(at(c, 'stAng'), 0) / 60000, sw = num(at(c, 'swAng'), 0) / 60000;
+        var cx0 = num(at(c, 'pt', ''), 0);
+        var endP = { x: 0, y: 0 };
+        var ea = (st + sw) * Math.PI / 180;
+        endP.x = 0; endP.y = 0;
+        /* approximation: relative arc */
+        d += 'A' + f2(wr) + ',' + f2(hr) + ' 0 ' + (Math.abs(sw) > 180 ? 1 : 0) + ' ' + (sw < 0 ? 0 : 1) + ' ' + f2(endP.x) + ',' + f2(endP.y);
+      } else if (ln === 'close') d += 'Z';
+    });
+    if (d) out.push(d);
+  });
+  return out.length ? out.join(' ') : null;
+}
+
+/* ---------- fills ---------- */
+function fillDesc(fillNode, ctx, phClr) {
+  if (!fillNode) return null;
+  var ln = fillNode.localName;
+  if (ln === 'noFill') return { type: 'none' };
+  if (ln === 'solidFill') {
+    var c = colorOf(fillNode, ctx, phClr);
+    return c ? { type: 'solid', color: c } : null;
+  }
+  if (ln === 'gradFill') return { type: 'grad', node: fillNode };
+  if (ln === 'blipFill') {
+    var blip = kid(fillNode, 'blip');
+    return { type: 'blip', rid: blip ? (rid(blip, 'embed') || rid(blip, 'link')) : null, node: fillNode };
+  }
+  if (ln === 'pattFill') {
+    return { type: 'patt', fg: colorOf(kid(fillNode, 'fgClr'), ctx, phClr), bg: colorOf(kid(fillNode, 'bgClr'), ctx, phClr), prst: at(fillNode, 'prst', 'pct5') };
+  }
+  if (ln === 'grpFill') return { type: 'none' };
+  return null;
+}
+
+var _uid = 0;
+function uid(p) { return (p || 'u') + (++_uid); }
+
+/* apply a fill descriptor to an SVG shape, creating defs as needed */
+function applySvgFill(shape, desc, ctx, defs, boxW, boxH) {
+  if (!desc || desc.type === 'none') { shape.setAttribute('fill', 'none'); return; }
+  if (desc.type === 'solid') { shape.setAttribute('fill', cssCol(desc.color)); return; }
+  if (desc.type === 'grad') {
+    var id = uid('g'), stops = gradientStops(desc.node, ctx);
+    var ang = gradientAngle(desc.node);
+    var g;
+    if (ang == null) {
+      g = sv('radialGradient', { id: id, cx: '50%', cy: '50%', r: '65%' }, defs);
+    } else {
+      var rad = ang * Math.PI / 180;
+      var x1 = 0.5 - Math.cos(rad) / 2, y1 = 0.5 - Math.sin(rad) / 2;
+      var x2 = 0.5 + Math.cos(rad) / 2, y2 = 0.5 + Math.sin(rad) / 2;
+      g = sv('linearGradient', { id: id, x1: x1 * 100 + '%', y1: y1 * 100 + '%', x2: x2 * 100 + '%', y2: y2 * 100 + '%' }, defs);
+    }
+    stops.forEach(function (s) {
+      sv('stop', { offset: (s.pos * 100) + '%', 'stop-color': cssCol({ r: s.color.r, g: s.color.g, b: s.color.b, a: 1 }), 'stop-opacity': s.color.a }, g);
+    });
+    shape.setAttribute('fill', 'url(#' + id + ')');
+    return;
+  }
+  if (desc.type === 'patt') {
+    shape.setAttribute('fill', cssCol(desc.fg || hex2rgb('808080')));
+    shape.setAttribute('fill-opacity', '0.75');
+    return;
+  }
+  shape.setAttribute('fill', 'none');
+}
+
+/* stroke */
+function applySvgStroke(shape, lnNode, ctx, defs, scale) {
+  if (!lnNode) { shape.setAttribute('stroke', 'none'); return; }
+  var hasLine = kid(lnNode, 'solidFill') || kid(lnNode, 'gradFill') || kid(lnNode, 'pattFill') || kid(lnNode, 'noFill');
+  var w = num(at(lnNode, 'w'), 12700) * scale;
+  if (!hasLine) { shape.setAttribute('stroke', 'none'); return; }
+  var fd = fillDesc(lnNode.firstElementChild, ctx);
+  if (!fd || fd.type === 'none') { shape.setAttribute('stroke', 'none'); return; }
+  if (fd.type === 'solid') {
+    shape.setAttribute('stroke', cssCol(fd.color));
+  } else if (fd.type === 'grad') {
+    var id = uid('lg'), stops = gradientStops(fd.node, ctx);
+    var g = sv('linearGradient', { id: id, x1: '0%', y1: '0%', x2: '100%', y2: '0%' }, defs);
+    stops.forEach(function (s) { sv('stop', { offset: (s.pos * 100) + '%', 'stop-color': cssCol(s.color) }, g); });
+    shape.setAttribute('stroke', 'url(#' + id + ')');
+  } else shape.setAttribute('stroke', 'none');
+  shape.setAttribute('stroke-width', Math.max(w, 0.4));
+  var dash = kid(lnNode, 'prstDash');
+  if (dash) {
+    var dv = at(dash, 'val', 'solid'), u = Math.max(w, 0.6);
+    var map = {
+      solid: null, dot: [1, 3], sysDot: [1, 3], dash: [4, 3], sysDash: [3, 2],
+      lgDash: [8, 3], dashDot: [4, 3, 1, 3], sysDashDot: [3, 2, 1, 2],
+      lgDashDot: [8, 3, 1, 3], lgDashDotDot: [8, 3, 1, 3, 1, 3]
+    };
+    var arr = map[dv];
+    if (arr) shape.setAttribute('stroke-dasharray', arr.map(function (v) { return f2(v * u); }).join(','));
+  }
+  var cap = at(lnNode, 'cap', 'flat');
+  shape.setAttribute('stroke-linecap', cap === 'rnd' ? 'round' : cap === 'sq' ? 'square' : 'butt');
+  shape.setAttribute('stroke-linejoin', at(lnNode, 'cmpd', '') === 'thick' ? 'miter' : 'round');
+  var algn = at(lnNode, 'algn', 'ctr');
+  return algn;
+}
+
+/* arrowheads */
+var ARROW_PATHS = {
+  triangle: 'M0,0 L10,5 L0,10 Z',
+  arrow: 'M0,0 L10,5 L0,10 L3,5 Z',
+  stealth: 'M0,0 L10,5 L0,10 L2.5,5 Z',
+  diamond: 'M0,5 L5,0 L10,5 L5,10 Z',
+  oval: 'M0,5 A5,5 0 1 1 10,5 A5,5 0 1 1 0,5 Z'
+};
+function arrowMarkers(lnNode, defs, color) {
+  var head = kid(lnNode, 'headEnd'), tail = kid(lnNode, 'tailEnd');
+  var out = { start: null, end: null };
+  function make(node, which) {
+    var type = at(node, 'type', 'none');
+    if (type === 'none' || !type) return null;
+    var d = ARROW_PATHS[type] || ARROW_PATHS.triangle;
+    var wl = at(node, 'w', 'med'), ln = at(node, 'len', 'med');
+    var sw = { sm: 2.2, med: 3.2, lg: 4.4 }[wl] || 3.2;
+    var sl = { sm: 2.2, med: 3.2, lg: 4.4 }[ln] || 3.2;
+    var id = uid('m');
+    var m = sv('marker', {
+      id: id, markerUnits: 'strokeWidth', markerWidth: sl, markerHeight: sw,
+      refX: which === 'end' ? 9.6 : 0.4, refY: 5, orient: 'auto', viewBox: '0 0 10 10'
+    }, defs);
+    sv('path', { d: d, fill: color }, m);
+    return 'url(#' + id + ')';
+  }
+  if (head) out.start = make(head, 'start');
+  if (tail) out.end = make(tail, 'end');
+  return out;
+}
+
+/* ==== text.js ==== */
+/* ===================================================================
+   text.js — text body rendering with master/layout style inheritance
+   =================================================================== */
+
+var FONT_STACKS = {
+  'calibri': '"Calibri","Carlito","Segoe UI",Roboto,sans-serif',
+  'calibri light': '"Calibri Light","Carlito","Segoe UI",Roboto,sans-serif',
+  'arial': 'Arial,"Liberation Sans",Helvetica,sans-serif',
+  'arial black': '"Arial Black",Arial,sans-serif',
+  'helvetica': 'Helvetica,Arial,sans-serif',
+  'times new roman': '"Times New Roman","Liberation Serif",Times,serif',
+  'georgia': 'Georgia,serif',
+  'garamond': 'Garamond,Georgia,serif',
+  'cambria': 'Cambria,Georgia,serif',
+  'candara': 'Candara,Calibri,sans-serif',
+  'consolas': 'Consolas,"Courier New",monospace',
+  'courier new': '"Courier New","Liberation Mono",monospace',
+  'segoe ui': '"Segoe UI",Roboto,"Helvetica Neue",sans-serif',
+  'segoe ui light': '"Segoe UI Light","Segoe UI",Roboto,sans-serif',
+  'verdana': 'Verdana,Geneva,sans-serif',
+  'tahoma': 'Tahoma,Verdana,sans-serif',
+  'trebuchet ms': '"Trebuchet MS",Tahoma,sans-serif',
+  'century gothic': '"Century Gothic","URW Gothic",sans-serif',
+  'franklin gothic book': '"Franklin Gothic Book","Libre Franklin",sans-serif',
+  'gill sans mt': '"Gill Sans MT","Gill Sans",Calibri,sans-serif',
+  'palatino linotype': '"Palatino Linotype",Palatino,serif',
+  'book antiqua': '"Book Antiqua",Palatino,serif',
+  'lucida sans': '"Lucida Sans",Verdana,sans-serif',
+  'impact': 'Impact,Haettenschweiler,sans-serif'
+};
+function fontStack(name) {
+  if (!name) return FONT_STACKS['calibri'];
+  var k = String(name).toLowerCase().replace(/^\+m\+|^\+mn$|^\+mj$/, '');
+  return FONT_STACKS[k] || ('"' + name.replace(/"/g, '') + '",Calibri,Roboto,sans-serif');
+}
+
+/* ---------- style resolution ---------- */
+function newProps() {
+  return {
+    sz: 1800, b: false, i: false, u: false, strike: false, color: null, font: null,
+    algn: 'l', marL: 0, indent: 0, lnSpc: null, spcBef: null, spcAft: null,
+    bullet: null, baseline: 0, caps: null, spc: 0, rtl: false
+  };
+}
+function applyRPr(t, rPr, ctx, phClr) {
+  if (!rPr) return t;
+  if (at(rPr, 'sz') != null) t.sz = num(at(rPr, 'sz'), t.sz);
+  if (at(rPr, 'b') != null) t.b = flag(rPr, 'b');
+  if (at(rPr, 'i') != null) t.i = flag(rPr, 'i');
+  var u = at(rPr, 'u', null);
+  if (u != null) t.u = u !== 'none' ? u : false;
+  var st = at(rPr, 'strike', null);
+  if (st != null) t.strike = st !== 'noStrike';
+  if (at(rPr, 'baseline') != null) t.baseline = num(at(rPr, 'baseline'), 0);
+  if (at(rPr, 'cap') != null) t.caps = at(rPr, 'cap');
+  if (at(rPr, 'spc') != null) t.spc = num(at(rPr, 'spc'), 0);
+  var sf = kid(rPr, 'solidFill');
+  if (sf) { var c = colorOf(sf, ctx, phClr); if (c) t.color = c; }
+  var gf = kid(rPr, 'gradFill');
+  if (gf) { var sts = gradientStops(gf, ctx, phClr); if (sts.length) t.color = sts[0].color; }
+  var hl = kid(rPr, 'highlight');
+  if (hl) { var hc = colorOf(hl, ctx, phClr); if (hc) t.highlight = hc; }
+  var latin = kid(rPr, 'latin');
+  if (latin && at(latin, 'typeface')) t.font = at(latin, 'typeface');
+  return t;
+}
+function applyPPr(t, pPr, ctx, phClr) {
+  if (!pPr) return t;
+  if (at(pPr, 'algn') != null) t.algn = at(pPr, 'algn');
+  if (at(pPr, 'marL') != null) t.marL = num(at(pPr, 'marL'), 0);
+  if (at(pPr, 'indent') != null) t.indent = num(at(pPr, 'indent'), 0);
+  if (at(pPr, 'rtl') != null) t.rtl = flag(pPr, 'rtl');
+  var ln = kid(pPr, 'lnSpc');
+  if (ln) {
+    var pct = kid(ln, 'spcPct'), p = kid(ln, 'spcPts');
+    if (pct) t.lnSpc = { pct: num(at(pct, 'val'), 100000) / 100000 };
+    else if (p) t.lnSpc = { pts: num(at(p, 'val'), 0) / 100 };
+  }
+  ['spcBef', 'spcAft'].forEach(function (k) {
+    var s = kid(pPr, k);
+    if (!s) return;
+    var pc = kid(s, 'spcPct'), ps = kid(s, 'spcPts');
+    if (pc) t[k] = { pct: num(at(pc, 'val'), 0) / 100000 };
+    else if (ps) t[k] = { pts: num(at(ps, 'val'), 0) / 100 };
+  });
+  if (kid(pPr, 'buNone')) t.bullet = { type: 'none' };
+  else {
+    var bc = kid(pPr, 'buChar'), ba = kid(pPr, 'buAutoNum'), bn = kid(pPr, 'buBlip');
+    if (bc) t.bullet = { type: 'char', char: at(bc, 'char', '\u2022') };
+    else if (ba) t.bullet = { type: 'auto', scheme: at(ba, 'type', 'arabicPeriod'), start: num(at(ba, 'startAt'), 1) };
+    else if (bn) t.bullet = { type: 'char', char: '\u2022' };
+    if (t.bullet) {
+      var bclr = kid(pPr, 'buClr');
+      if (bclr) { var c = colorOf(bclr, ctx, phClr); if (c) t.bullet.color = c; }
+      var bsz = kid(pPr, 'buSzPct');
+      if (bsz) t.bullet.szPct = num(at(bsz, 'val'), 100000) / 100000;
+      var bf = kid(pPr, 'buFont');
+      if (bf) t.bullet.font = at(bf, 'typeface', null);
+    }
+  }
+  var d = kid(pPr, 'defRPr');
+  if (d) applyRPr(t, d, ctx, phClr);
+  return t;
+}
+function lstLevelStyle(lstStyle, lvl) {
+  if (!lstStyle) return null;
+  return kid(lstStyle, 'lvl' + (lvl + 1) + 'pPr');
+}
+
+var TITLE_TYPES = { title: 1, ctrTitle: 1 };
+var BODY_TYPES = { body: 1, subTitle: 1, obj: 1 };
+function placeholderType(sp) {
+  var ph = deepp(sp, 'ph');
+  return ph ? at(ph, 'type', 'obj') : null;
+}
+function masterStyleFor(sp, ctx) {
+  var tx = ctx.master && deepp(ctx.master.root, 'txStyles');
+  if (!tx) return null;
+  var t = placeholderType(sp);
+  if (TITLE_TYPES[t]) return kid(tx, 'titleStyle');
+  if (BODY_TYPES[t]) return kid(tx, 'bodyStyle');
+  return kid(tx, 'otherStyle');
+}
+
+function bodyPrOf(ph) { var tb = ph && kid(ph, 'txBody'); return tb ? kid(tb, 'bodyPr') : null; }
+function bpAttr(list, name, dflt) {
+  for (var i = 0; i < list.length; i++) {
+    var n = list[i];
+    if (n && n.getAttribute(name) != null) return n.getAttribute(name);
+  }
+  return dflt;
+}
+
+/* effective props for a paragraph level of a shape */
+function levelProps(sp, txBody, lvl, ctx, phL, phM) {
+  var t = newProps();
+  /* 1 — master text styles */
+  var ms = masterStyleFor(sp, ctx);
+  if (ms) applyPPr(t, lstLevelStyle(ms, lvl), ctx);
+  /* 2 — master then layout placeholder list styles */
+  [phM, phL].forEach(function (ph) {
+    var tb = ph && kid(ph, 'txBody');
+    var lst = tb && kid(tb, 'lstStyle');
+    if (lst) applyPPr(t, lstLevelStyle(lst, lvl), ctx);
+  });
+  /* 3 — shape's own list style */
+  var lst = kid(txBody, 'lstStyle');
+  if (lst) applyPPr(t, lstLevelStyle(lst, lvl), ctx);
+  /* defaults from theme fonts */
+  if (!t.font) t.font = (TITLE_TYPES[placeholderType(sp)] ? ctx.theme.fonts.major : ctx.theme.fonts.minor);
+  if (!t.color) {
+    var sref = deepp(sp, 'style');
+    var fr = sref && kid(sref, 'fontRef');
+    if (fr) {
+      var c2 = colorOf(fr, ctx);
+      if (c2) t.color = c2;
+    }
+  }
+  return t;
+}
+
+/* ---------- text body ---------- */
+var BULLET_CHARS = {
+  arabicPeriod: function (i) { return i + '.'; },
+  arabicParenR: function (i) { return i + ')'; },
+  arabicParenBoth: function (i) { return '(' + i + ')'; },
+  arabicPlain: function (i) { return String(i); },
+  romanUcPeriod: function (i) { return roman(i).toUpperCase() + '.'; },
+  romanLcPeriod: function (i) { return roman(i).toLowerCase() + '.'; },
+  alphaUcPeriod: function (i) { return alphaL(i).toUpperCase() + '.'; },
+  alphaLcPeriod: function (i) { return alphaL(i).toLowerCase() + '.'; },
+  alphaLcParenR: function (i) { return alphaL(i).toLowerCase() + ')'; },
+  circleNumDbPlain: function (i) { return '\u2460\u2461\u2462\u2463\u2464\u2465\u2466\u2467\u2468'[i - 1] || i + '.'; }
+};
+function roman(n) {
+  var m = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']], o = '';
+  m.forEach(function (p) { while (n >= p[0]) { o += p[1]; n -= p[0]; } });
+  return o;
+}
+function alphaL(i) { return String.fromCharCode(97 + ((i - 1) % 26)); }
+
+function renderTxBody(txBody, boxW, boxH, ctx, sp, opts) {
+  opts = opts || {};
+  var bps = [kid(txBody, 'bodyPr'), bodyPrOf(opts.phL), bodyPrOf(opts.phM)];
+  var bodyPr = bps[0];
+  var lI = num(bpAttr(bps, 'lIns', 91440), 91440);
+  var rI = num(bpAttr(bps, 'rIns', 91440), 91440);
+  var tI = num(bpAttr(bps, 'tIns', 45720), 45720);
+  var bI = num(bpAttr(bps, 'bIns', 45720), 45720);
+  if (opts.pad) { tI = opts.pad[0]; rI = opts.pad[1]; bI = opts.pad[2]; lI = opts.pad[3]; }
+  var S = ctx.S;
+  var pad = [tI * S, rI * S, bI * S, lI * S];
+  var anchor = bpAttr(bps, 'anchor', 't');
+  var anchorCtr = bpAttr(bps, 'anchorCtr', '0') === '1';
+  var vert = bpAttr(bps, 'vert', 'horz');
+  var wrap = bpAttr(bps, 'wrap', 'square') !== 'none';
+  var wrapRaw = bpAttr(bps, 'wrap', 'square');
+
+  var outer = mk('div', 'txb');
+  outer.style.position = 'absolute';
+  outer.style.overflow = wrapRaw === 'none' ? 'visible' : 'hidden';
+  outer.style.boxSizing = 'border-box';
+  var rotated = (vert === 'vert' || vert === 'vert270' || vert === 'eaVert');
+  if (rotated) {
+    outer.style.width = boxH + 'px';
+    outer.style.height = boxW + 'px';
+    outer.style.left = ((boxW - boxH) / 2) + 'px';
+    outer.style.top = ((boxH - boxW) / 2) + 'px';
+    outer.style.transform = vert === 'vert' ? 'rotate(90deg)' : 'rotate(-90deg)';
+  } else {
+    outer.style.width = boxW + 'px';
+    outer.style.height = boxH + 'px';
+    outer.style.left = '0px';
+    outer.style.top = '0px';
+  }
+  outer.style.padding = pad[0] + 'px ' + pad[1] + 'px ' + pad[2] + 'px ' + pad[3] + 'px';
+
+  var inner = mk('div', 'txin', outer);
+  inner.style.fontSize = '16px';
+  inner.style.display = 'flex';
+  inner.style.flexDirection = 'column';
+  inner.style.width = '100%';
+  inner.style.height = '100%';
+  inner.style.justifyContent = anchor === 'ctr' ? 'center' : anchor === 'b' ? 'flex-end' : 'flex-start';
+  inner.style.alignItems = anchorCtr ? 'center' : 'stretch';
+
+  /* base size = level-1 default of this shape, used for em sizing */
+  var base = levelProps(sp, txBody, 0, ctx, opts.phL, opts.phM);
+  var baseSz = base.sz || 1800;
+  var basePx = baseSz / 100 * ctx.pt;
+  inner.style.fontSize = basePx + 'px';
+
+  var paras = kids(txBody, 'p');
+  var autoNums = {};
+  paras.forEach(function (p) {
+    var pPr = kid(p, 'pPr');
+    var lvl = num(at(pPr, 'lvl'), 0);
+    var eff = levelProps(sp, txBody, lvl, ctx, opts.phL, opts.phM);
+    applyPPr(eff, pPr, ctx);
+    if (!eff.color) eff.color = base.color || hex2rgb('000000');
+    var pdiv = mk('div', 'p', inner);
+    var px = (eff.sz / 100) * ctx.pt;
+    var em = px / basePx;
+    pdiv.style.fontSize = em + 'em';
+    pdiv.style.lineHeight = eff.lnSpc && eff.lnSpc.pts ? ((eff.lnSpc.pts / 100 * ctx.pt) / px) + '' :
+      (eff.lnSpc && eff.lnSpc.pct ? (eff.lnSpc.pct * 1.2) : 1.2);
+    pdiv.style.textAlign = eff.algn === 'ctr' ? 'center' : eff.algn === 'r' ? 'right' : eff.algn === 'just' ? 'justify' : 'left';
+    pdiv.style.color = cssCol(eff.color);
+    pdiv.style.fontFamily = fontStack(eff.font);
+    pdiv.style.whiteSpace = wrap ? 'pre-wrap' : 'pre';
+    pdiv.style.overflowWrap = 'break-word';
+    pdiv.style.direction = eff.rtl ? 'rtl' : 'ltr';
+    var marLpx = eff.marL * S, indpx = eff.indent * S;
+    pdiv.style.paddingLeft = marLpx + 'px';
+    pdiv.style.textIndent = indpx + 'px';
+    if (eff.spcBef) pdiv.style.marginTop = (eff.spcBef.pts ? eff.spcBef.pts / 100 * ctx.pt : eff.spcBef.pct * px * 1.2) + 'px';
+    if (eff.spcAft) pdiv.style.marginBottom = (eff.spcAft.pts ? eff.spcAft.pts / 100 * ctx.pt : eff.spcAft.pct * px * 1.2) + 'px';
+
+    /* bullet */
+    var hasText = kids(p).some(function (c) { return c.localName === 'r' || c.localName === 'fld'; });
+    if (eff.bullet && eff.bullet.type !== 'none' && indpx < 0 && hasText) {
+      var bch = eff.bullet.type === 'auto'
+        ? (BULLET_CHARS[eff.bullet.scheme] || BULLET_CHARS.arabicPeriod)((autoNums[lvl] = (autoNums[lvl] || (eff.bullet.start || 1) - 1) + 1))
+        : eff.bullet.char;
+      var bsp = mk('span', 'bul', pdiv);
+      bsp.textContent = bch;
+      bsp.style.display = 'inline-block';
+      bsp.style.textIndent = '0px';
+      bsp.style.width = (-indpx) + 'px';
+      if (eff.bullet.color) bsp.style.color = cssCol(eff.bullet.color);
+      if (eff.bullet.font) bsp.style.fontFamily = fontStack(eff.bullet.font);
+      if (eff.bullet.szPct) bsp.style.fontSize = (eff.bullet.szPct * em) + 'em';
+    } else if (indpx < 0) {
+      var bsp2 = mk('span', 'bul', pdiv);
+      bsp2.innerHTML = '&nbsp;';
+      bsp2.style.display = 'inline-block';
+      bsp2.style.textIndent = '0px';
+      bsp2.style.width = (-indpx) + 'px';
+    }
+
+    kids(p).forEach(function (c) {
+      var ln = c.localName;
+      if (ln === 'r' || ln === 'fld') {
+        var rPr = kid(c, 'rPr');
+        var rt = { sz: eff.sz, b: eff.b, i: eff.i, u: eff.u, strike: eff.strike, color: eff.color, font: eff.font, baseline: 0, caps: eff.caps, spc: 0 };
+        applyRPr(rt, rPr, ctx);
+        var span = mk('span', 'r', pdiv);
+        var tEl = kid(c, 't');
+        var txt = tEl ? tEl.textContent : '';
+        if (rt.caps === 'all') txt = txt.toUpperCase();
+        else if (rt.caps === 'small') txt = txt.toUpperCase();
+        span.textContent = txt;
+        if (rt.sz !== eff.sz) span.style.fontSize = ((rt.sz / 100 * ctx.pt) / px) + 'em';
+        if (rt.b) span.style.fontWeight = '700';
+        if (rt.i) span.style.fontStyle = 'italic';
+        if (rt.u) span.style.textDecoration = (rt.strike ? 'underline line-through' : 'underline');
+        else if (rt.strike) span.style.textDecoration = 'line-through';
+        if (rt.color) span.style.color = cssCol(rt.color);
+        if (rt.font) span.style.fontFamily = fontStack(rt.font);
+        if (rt.highlight) span.style.background = cssCol(rt.highlight);
+        if (rt.baseline) span.style.verticalAlign = rt.baseline > 0 ? 'super' : 'sub';
+        if (rt.baseline) span.style.fontSize = ((rt.sz / 100 * ctx.pt) * 0.65 / px) + 'em';
+        if (rt.spc) span.style.letterSpacing = (rt.spc / 100 * ctx.pt / px) + 'em';
+      } else if (ln === 'br') {
+        mk('br', '', pdiv);
+      }
+    });
+    if (!kids(p).length) pdiv.innerHTML = '&nbsp;';
+  });
+
+  /* autofit */
+  var af = kid(bodyPr, 'normAutofit') || (bps[1] && kid(bps[1], 'normAutofit')) || (bps[2] && kid(bps[2], 'normAutofit'));
+  if (af && at(af, 'fontScale')) {
+    var fs = num(at(af, 'fontScale'), 100000) / 100000;
+    outer.style.setProperty('--fs', fs);
+    inner.style.transformOrigin = 'top left';
+    inner.style.width = (100 / fs) + '%';
+    inner.style.height = (100 / fs) + '%';
+    inner.style.transform = 'scale(' + fs + ')';
+  }
+  if (opts.shrink && !af && wrap) {
+    var guard = 0, cur = basePx;
+    while (inner.scrollHeight > inner.clientHeight + 1 && guard < 16 && cur > 4) {
+      cur *= 0.94; guard++;
+      inner.style.fontSize = cur + 'px';
+    }
+  }
+  return outer;
+}
+
+/* ==== charts.js ==== */
+/* ===================================================================
+   charts.js — renders c:chartSpace from cached series data into SVG
+   =================================================================== */
+
+function fmtNum(v, code) {
+  if (v == null || !isFinite(v)) return '';
+  code = code || 'General';
+  if (code.indexOf('%') >= 0) {
+    var dec = (code.split('.')[1] || '').replace(/[^0]/g, '').length;
+    return (v * 100).toFixed(dec) + '%';
+  }
+  if (code === 'General' || code === 'general') {
+    if (Math.abs(v) >= 1000) return Math.round(v).toLocaleString('en-US');
+    return String(Math.round(v * 1000) / 1000);
+  }
+  var decs = (code.split('.')[1] || '').replace(/[^0#]/g, '').length;
+  var s = v.toFixed(decs);
+  if (code.indexOf('#,##') >= 0 || code.indexOf(',') >= 0) {
+    var parts = s.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    s = parts.join('.');
+  }
+  var prefix = (code.match(/^[^0#]*/) || [''])[0].replace(/["\\]/g, '');
+  var suffix = (code.match(/[^0#.]*$/) || [''])[0].replace(/["\\]/g, '');
+  return prefix + s + suffix;
+}
+
+function chartSeries(chartNode, ctx) {
+  return kids(chartNode, 'ser').map(function (ser, i) {
+    var name = '';
+    var tx = kid(ser, 'tx');
+    if (tx) {
+      var v = deepp(tx, 'v');
+      if (v) name = v.textContent;
+    }
+    var cats = [], vals = [], xs = [];
+    var cat = kid(ser, 'cat');
+    if (cat) {
+      var sc = deepp(cat, 'strCache') || deepp(cat, 'strLit');
+      if (sc) kids(sc, 'pt').forEach(function (p) { cats[num(at(p, 'idx'), 0)] = (deepp(p, 'v') || {}).textContent || ''; });
+      var nc = deepp(cat, 'numCache') || deepp(cat, 'numLit');
+      if (nc) kids(nc, 'pt').forEach(function (p) { var vv = deepp(p, 'v'); cats[num(at(p, 'idx'), 0)] = vv ? fmtNum(num(vv.textContent, 0), at(nc, 'formatCode')) : ''; });
+    }
+    var valNode = kid(ser, 'val') || kid(ser, 'yVal');
+    if (valNode) {
+      var vc = deepp(valNode, 'numCache') || deepp(valNode, 'numLit');
+      if (vc) {
+        kids(vc, 'pt').forEach(function (p) {
+          var vv = deepp(p, 'v');
+          vals[num(at(p, 'idx'), 0)] = vv ? num(vv.textContent, null) : null;
+        });
+      }
+    }
+    var xv = kid(ser, 'xVal');
+    if (xv) {
+      var xc = deepp(xv, 'numCache') || deepp(xv, 'numLit');
+      if (xc) kids(xc, 'pt').forEach(function (p) { var vv = deepp(p, 'v'); xs[num(at(p, 'idx'), 0)] = vv ? num(vv.textContent, 0) : 0; });
+    }
+    var spPr = kid(ser, 'spPr');
+    var col = null;
+    if (spPr) {
+      var sf = kid(spPr, 'solidFill');
+      if (sf) col = colorOf(sf, ctx);
+    }
+    var lnNode = spPr ? kid(spPr, 'ln') : null;
+    return {
+      idx: num(at(ser, 'idx'), i), order: num(at(ser, 'order'), i), name: name, cats: cats, vals: vals, xs: xs,
+      color: col, ln: lnNode, serNode: ser, dLbls: kid(ser, 'dLbls'), smooth: at(kid(ser, 'smooth'), 'val', '0') === '1',
+      marker: kid(ser, 'marker')
+    };
+  }).sort(function (a, b) { return a.order - b.order; });
+}
+
+function niceTicks(minV, maxV, count) {
+  if (!(maxV > minV)) maxV = minV + 1;
+  var range = maxV - minV;
+  var raw = range / Math.max(1, count);
+  var mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  var norm = raw / mag, step;
+  if (norm <= 1) step = 1; else if (norm <= 2) step = 2;
+  else if (norm <= 2.5) step = 2.5; else if (norm <= 5) step = 5; else step = 10;
+  step *= mag;
+  var lo = Math.floor(minV / step) * step, hi = Math.ceil(maxV / step) * step;
+  if (hi - lo < step * 1.5) hi = lo + step * 2;
+  return { min: lo, max: hi, step: step };
+}
+
+function chartColors(ser, i, ctx) {
+  if (ser.color) return ser.color;
+  var names = ['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
+  return hex2rgb(ctx.theme.get(names[i % 6]));
+}
+
+function renderChart(chartSpace, W, H, ctx) {
+  var root = sv('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, class: 'chart' });
+  var defs = sv('defs', {}, root);
+  var chart = deepp(chartSpace, 'chart');
+  if (!chart) return root;
+  var plotArea = deepp(chart, 'plotArea');
+  if (!plotArea) return root;
+  var kindNode = null, kind = '';
+  ['barChart', 'lineChart', 'pieChart', 'doughnutChart', 'areaChart', 'scatterChart', 'radarChart', 'bar3DChart', 'pie3DChart', 'line3DChart'].forEach(function (k) {
+    if (!kindNode) { var n = kid(plotArea, k); if (n) { kindNode = n; kind = k; } }
+  });
+  if (!kindNode) return root;
+  var sers = chartSeries(kindNode, ctx);
+  var pt = ctx.pt;
+  var txPrNode = deepp(chartSpace, 'txPr');
+  var txSz = txPrNode ? deepp(txPrNode, 'defRPr') : null;
+  var baseFont = txSz && at(txSz, 'sz') ? num(at(txSz, 'sz'), 1000) / 100 * pt : Math.max(8, 10 * pt);
+  if (baseFont < 6) baseFont = 6;
+  var textColor = cssCol(hex2rgb('404040'));
+
+  /* chart title */
+  var top = 6;
+  var titleNode = kid(chart, 'title');
+  if (titleNode) {
+    var txt = '';
+    var rich = deepp(titleNode, 'rich');
+    if (rich) {
+      deepl(rich, 't').forEach(function (t) { txt += t.textContent; });
+    } else {
+      var sv2 = deepp(titleNode, 'v');
+      if (sv2) txt = sv2.textContent;
+    }
+    if (txt) {
+      var tsz = baseFont * 1.3;
+      var tt = sv('text', {
+        x: W / 2, y: top + tsz, 'text-anchor': 'middle', 'font-family': fontStack(ctx.theme.fonts.minor),
+        'font-size': tsz, fill: cssCol(hex2rgb('333333')), 'font-weight': '600'
+      }, root);
+      tt.textContent = txt;
+      top += tsz * 1.8;
+    }
+  }
+
+  /* legend */
+  var legendNode = kid(chart, 'legend');
+  var legendPos = null;
+  if (legendNode) {
+    var lp = kid(legendNode, 'legendPos');
+    legendPos = lp ? at(lp, 'val', 'r') : at(legendNode, 'pos', 'r');
+  }
+  if (legendNode && at(legendNode, 'delete')) legendPos = null;
+  var legendW = 0, legendH = 0;
+  if (legendPos) {
+    var isPieLegend = kind.indexOf('pie') >= 0 || kind.indexOf('doughnut') >= 0;
+    var items = isPieLegend
+      ? (sers[0] && sers[0].cats.length ? sers[0].cats.slice() : [])
+      : sers.map(function (s) { return s.name; }).filter(function (n) { return n; });
+    if (!items.length) items = sers.map(function (s, i) { return 'Series ' + (i + 1); });
+    var lfs = baseFont * 0.95;
+    if (legendPos === 'r' || legendPos === 'l') {
+      var maxw = 0;
+      items.forEach(function (n) { maxw = Math.max(maxw, n.length * lfs * 0.52); });
+      legendW = Math.min(W * 0.35, maxw + lfs * 2.4);
+    } else {
+      legendH = lfs * 1.8;
+    }
+  }
+
+  var padL = 6, padR = 6 + legendW, padT = top, padB = 6 + legendH;
+  var plotW = Math.max(10, W - padL - padR), plotH = Math.max(10, H - padT - padB);
+
+  /* axes */
+  function axisById(id) {
+    var a = null;
+    ['catAx', 'valAx', 'dateAx', 'serAx'].forEach(function (n) {
+      kids(plotArea, n).forEach(function (x) { if (at(x, 'axId') === id) a = { node: x, kind: n }; });
+    });
+    return a;
+  }
+  var axIds = kids(kindNode, 'axId').map(function (a) { return at(a, 'val'); });
+  var catAx = null, valAx = null;
+  axIds.forEach(function (id) {
+    var a = axisById(id);
+    if (!a) return;
+    if (a.kind === 'valAx' && !valAx) valAx = a.node;
+    else if (!catAx) catAx = a.node;
+  });
+  if (!valAx) valAx = kids(plotArea, 'valAx')[0] || null;
+  if (!catAx) catAx = kids(plotArea, 'catAx')[0] || null;
+
+  /* value range */
+  var allVals = [];
+  sers.forEach(function (s) { s.vals.forEach(function (v) { if (v != null && isFinite(v)) allVals.push(v); }); });
+  var isPercent = at(kid(kindNode, 'grouping'), 'val') === 'percentStacked';
+  var minV = Math.min.apply(null, allVals.concat([0])), maxV = Math.max.apply(null, allVals.concat([0]));
+  var scaling = valAx ? kid(valAx, 'scaling') : null;
+  if (scaling) {
+    var mn = kid(scaling, 'min'), mx = kid(scaling, 'max');
+    if (mn) minV = num(at(mn, 'val'), minV);
+    if (mx) maxV = num(at(mx, 'val'), maxV);
+    if (at(kid(scaling, 'orientation'), 'val') === 'maxMin') { var tmp = minV; minV = maxV; maxV = tmp; }
+  }
+  if (isPercent) { minV = 0; maxV = 1; }
+  if (minV === maxV) { maxV = minV + 1; }
+  var explicitMin = scaling && kid(scaling, 'min');
+  var explicitMax = scaling && kid(scaling, 'max');
+  var nice = niceTicks(minV, maxV, 5);
+  if (explicitMin) nice.min = minV;
+  if (explicitMax) nice.max = maxV;
+  if (isPercent) { nice.min = 0; nice.max = 1; }
+  var tickVals = [];
+  for (var tv = nice.min; tv <= nice.max + nice.step * 0.001; tv += nice.step) tickVals.push(tv);
+  minV = nice.min; maxV = nice.max;
+  var span = maxV - minV || 1;
+  var valFmt = valAx ? at(kid(valAx, 'numFmt'), 'formatCode', 'General') : 'General';
+
+  var nCats = 0;
+  sers.forEach(function (s) { nCats = Math.max(nCats, s.cats.length, s.vals.length); });
+  var catLabels = [];
+  if (sers[0] && sers[0].cats.length) catLabels = sers[0].cats.slice();
+  if (!catLabels.length && sers[0] && sers[0].xs.length) catLabels = sers[0].xs.map(function (x) { return String(x); });
+
+  /* category axis labels */
+  var catFs = baseFont * 0.95;
+  var showCatLabels = !catAx || !kid(catAx, 'delete') || flag(kid(catAx, 'delete'), 'val') === false;
+  var catDelete = catAx ? at(kid(catAx, 'delete'), 'val', '0') === '1' : false;
+  var valDelete = valAx ? at(kid(valAx, 'delete'), 'val', '0') === '1' : false;
+  var gridNode = valAx ? kid(valAx, 'majorGridlines') : null;
+
+  var chartKind = kind.replace('3D', '');
+  var isPie = chartKind === 'pieChart' || chartKind === 'doughnutChart';
+  var isBar = chartKind === 'barChart';
+  var barDir = isBar ? at(kid(kindNode, 'barDir'), 'val', 'col') : 'col';
+  var horiz = isBar && barDir === 'bar';
+
+  if (!isPie) {
+    /* reserve space for value labels on left (or bottom when horizontal) */
+    var axisLabels = tickVals.map(function (v) {
+      return { v: v, txt: fmtNum(v, isPercent ? '0%' : valFmt) };
+    });
+    var maxLabelW = 0;
+    axisLabels.forEach(function (l) { maxLabelW = Math.max(maxLabelW, l.txt.length * catFs * 0.52); });
+    if (!horiz && !valDelete) { padL += maxLabelW + 8; plotW = Math.max(10, W - padL - padR); }
+    if (horiz && !catDelete) { padB += catFs * 1.6; plotH = Math.max(10, H - padT - padB); }
+    if (!horiz && !catDelete) { padB += catFs * 1.7; plotH = Math.max(10, H - padT - padB); }
+    if (horiz && !valDelete) { padT += 0; }
+
+    var px0 = padL, py0 = padT, px1 = padL + plotW, py1 = padT + plotH;
+    function xOfCat(i) { return px0 + (plotW / Math.max(1, nCats)) * (i + 0.5); }
+    function yOfVal(v) { return py1 - ((v - minV) / (maxV - minV)) * plotH; }
+
+    /* gridlines */
+    if (gridNode && !valDelete) {
+      var gridColor = '#D9D9D9';
+      axisLabels.forEach(function (l) {
+        var y = yOfVal(l.v);
+        sv('line', { x1: px0, x2: px1, y1: y, y2: y, stroke: gridColor, 'stroke-width': Math.max(0.6, 0.75 * pt) }, root);
+      });
+    }
+    /* axis lines */
+    if (!valDelete && valAx) {
+      sv('line', { x1: px0, x2: px1, y1: py1, y2: py1, stroke: '#BFBFBF', 'stroke-width': Math.max(0.6, 0.9 * pt) }, root);
+      if (!horiz) axisLabels.forEach(function (l) {
+        var y = yOfVal(l.v);
+        var tx2 = sv('text', {
+          x: px0 - 5, y: y + catFs * 0.35, 'text-anchor': 'end', 'font-size': catFs,
+          'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor
+        }, root);
+        tx2.textContent = l.txt;
+      });
+      else axisLabels.forEach(function (l) {
+        var x = px0 + ((l.v - minV) / (maxV - minV)) * plotW;
+        var tx3 = sv('text', {
+          x: x, y: py1 + catFs * 1.2, 'text-anchor': 'middle', 'font-size': catFs,
+          'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor
+        }, root);
+        tx3.textContent = l.txt;
+      });
+    }
+    if (catAx && !catDelete) {
+      sv('line', { x1: px0, x2: px0, y1: py0, y2: py1, stroke: '#BFBFBF', 'stroke-width': Math.max(0.6, 0.9 * pt) }, root);
+      var maxLen = 1;
+      catLabels.forEach(function (c) { maxLen = Math.max(maxLen, String(c == null ? '' : c).length); });
+      var labelW = maxLen * catFs * 0.55 + 6;
+      var step = horiz
+        ? Math.max(1, Math.ceil(nCats * (catFs * 1.35) / Math.max(20, plotH)))
+        : Math.max(1, Math.ceil(nCats * labelW / Math.max(40, plotW)));
+      if (horiz) {
+        for (var c = 0; c < nCats; c += step) {
+          var yy = py0 + (plotH / Math.max(1, nCats)) * (c + 0.5);
+          var tt2 = sv('text', { x: px0 - 5, y: yy + catFs * 0.35, 'text-anchor': 'end', 'font-size': catFs, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor }, root);
+          tt2.textContent = catLabels[c] != null ? catLabels[c] : c + 1;
+        }
+      } else {
+        for (var c2 = 0; c2 < nCats; c2 += step) {
+          var xx = xOfCat(c2);
+          var tt3 = sv('text', { x: xx, y: py1 + catFs * 1.25, 'text-anchor': 'middle', 'font-size': catFs, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor }, root);
+          tt3.textContent = catLabels[c2] != null ? catLabels[c2] : c2 + 1;
+        }
+      }
+    }
+
+    /* series */
+    var grouping = at(kid(kindNode, 'grouping'), 'val', 'clustered');
+    var nSer = sers.length;
+    if (isBar) {
+      var slotW = (horiz ? plotH : plotW) / Math.max(1, nCats);
+      var clusterW = grouping === 'clustered' ? slotW * 0.78 : slotW * 0.86;
+      var barW = grouping === 'clustered' ? clusterW / Math.max(1, nSer) : clusterW;
+      var stacked = {};
+      sers.forEach(function (s, si) {
+        var col = chartColors(s, si, ctx);
+        s.vals.forEach(function (v, ci) {
+          if (v == null) return;
+          var base = 0;
+          if (grouping !== 'clustered') { base = stacked[ci] || 0; stacked[ci] = base + v; }
+          var a, b;
+          if (horiz) {
+            var y0 = py0 + slotW * ci + (slotW - clusterW) / 2 + (grouping === 'clustered' ? barW * si : 0);
+            var xv0 = px0 + ((base - minV) / (maxV - minV)) * plotW;
+            var xv1 = px0 + ((base + v - minV) / (maxV - minV)) * plotW;
+            a = { x: Math.min(xv0, xv1), y: y0, w: Math.abs(xv1 - xv0), h: barW * 0.92 };
+          } else {
+            var x0 = px0 + slotW * ci + (slotW - clusterW) / 2 + (grouping === 'clustered' ? barW * si : 0);
+            var yv0 = yOfVal(base), yv1 = yOfVal(base + v);
+            a = { x: x0, y: Math.min(yv0, yv1), w: barW * 0.92, h: Math.abs(yv1 - yv0) };
+          }
+          sv('rect', { x: a.x, y: a.y, width: Math.max(0.5, a.w), height: Math.max(0.5, a.h), fill: cssCol(col) }, root);
+          if (s.dLbls && at(kid(s.dLbls, 'showVal'), 'val', '0') === '1') {
+            var lx = horiz ? a.x + a.w + 3 : a.x + a.w / 2, ly = horiz ? a.y + a.h / 2 : a.y - 2;
+            var dl = sv('text', {
+              x: lx, y: ly + catFs * 0.35, 'text-anchor': horiz ? 'start' : 'middle',
+              'font-size': catFs * 0.9, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor
+            }, root);
+            dl.textContent = fmtNum(v, isPercent ? '0%' : valFmt);
+          }
+        });
+      });
+    } else if (chartKind === 'lineChart' || chartKind === 'radarChart') {
+      sers.forEach(function (s, si) {
+        var col = chartColors(s, si, ctx);
+        var pts2 = [];
+        s.vals.forEach(function (v, ci) {
+          if (v == null) return;
+          pts2.push([xOfCat(ci), yOfVal(v)]);
+        });
+        if (!pts2.length) return;
+        var d = 'M' + pts2.map(function (p) { return p[0].toFixed(2) + ',' + p[1].toFixed(2); }).join(' L');
+        sv('path', { d: d, fill: 'none', stroke: cssCol(col), 'stroke-width': Math.max(1, 2 * pt), 'stroke-linejoin': 'round' }, root);
+        pts2.forEach(function (p) {
+          sv('circle', { cx: p[0], cy: p[1], r: Math.max(1.5, 2.4 * pt), fill: cssCol(col) }, root);
+        });
+        if (s.dLbls && at(kid(s.dLbls, 'showVal'), 'val', '0') === '1') {
+          s.vals.forEach(function (v, ci) {
+            if (v == null) return;
+            var dl = sv('text', {
+              x: xOfCat(ci), y: yOfVal(v) - 5, 'text-anchor': 'middle', 'font-size': catFs * 0.9,
+              'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor
+            }, root);
+            dl.textContent = fmtNum(v, valFmt);
+          });
+        }
+      });
+    } else if (chartKind === 'areaChart') {
+      var stacked2 = {};
+      sers.forEach(function (s, si) {
+        var col = chartColors(s, si, ctx);
+        var top = [], bot = [];
+        s.vals.forEach(function (v, ci) {
+          if (v == null) return;
+          var b0 = grouping === 'clustered' ? minV : (stacked2[ci] || minV);
+          stacked2[ci] = b0 + v;
+          top.push([xOfCat(ci), yOfVal(b0 + v)]);
+          bot.push([xOfCat(ci), yOfVal(b0)]);
+        });
+        if (!top.length) return;
+        var d2 = 'M' + top.map(function (p) { return p[0].toFixed(2) + ',' + p[1].toFixed(2); }).join(' L');
+        d2 += ' L' + bot.reverse().map(function (p) { return p[0].toFixed(2) + ',' + p[1].toFixed(2); }).join(' L') + ' Z';
+        var cc = { r: col.r, g: col.g, b: col.b, a: 0.65 };
+        sv('path', { d: d2, fill: cssCol(cc), stroke: cssCol(col), 'stroke-width': Math.max(0.8, 1.5 * pt) }, root);
+      });
+    } else if (chartKind === 'scatterChart') {
+      sers.forEach(function (s, si) {
+        var col = chartColors(s, si, ctx);
+        s.vals.forEach(function (v, ci) {
+          var x = s.xs[ci] != null ? s.xs[ci] : ci;
+          var cx = px0 + ((x - minV) / (maxV - minV)) * plotW;
+          sv('circle', { cx: cx, cy: yOfVal(v), r: Math.max(1.5, 2.6 * pt), fill: cssCol(col) }, root);
+        });
+      });
+    }
+    /* value axis title */
+    if (valAx) {
+      var vt = kid(valAx, 'title');
+      if (vt) {
+        var vtxt = deepl(deepp(vt, 'rich') || vt, 't').map(function (t) { return t.textContent; }).join('');
+        if (vtxt) {
+          var g2 = sv('g', { transform: 'translate(' + (padL - maxLabelW - 10) + ',' + (py0 + plotH / 2) + ') rotate(-90)' }, root);
+          var t4 = sv('text', { x: 0, y: 0, 'text-anchor': 'middle', 'font-size': baseFont, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor }, g2);
+          t4.textContent = vtxt;
+        }
+      }
+    }
+    if (catAx) {
+      var ct = kid(catAx, 'title');
+      if (ct) {
+        var ctxt = deepl(deepp(ct, 'rich') || ct, 't').map(function (t) { return t.textContent; }).join('');
+        if (ctxt) {
+          var t5 = sv('text', { x: px0 + plotW / 2, y: py1 + catFs * 2.6, 'text-anchor': 'middle', 'font-size': baseFont, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor }, root);
+          t5.textContent = ctxt;
+        }
+      }
+    }
+  } else {
+    /* pie / doughnut */
+    var vals = (sers[0] ? sers[0].vals : []).map(function (v) { return v || 0; });
+    var total = vals.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var cx = padL + plotW / 2, cy = padT + plotH / 2, R = Math.min(plotW, plotH) / 2 * 0.92;
+    var innerR = chartKind === 'doughnutChart' ? R * (num(at(kid(kindNode, 'holeSize'), 'val'), 50) / 100) : 0;
+    var acc = -90;
+    vals.forEach(function (v, i) {
+      var frac = v / total, ang = frac * 360;
+      var col = serColorPie(i, ctx, sers[0]);
+      var a0 = acc * Math.PI / 180, a1 = (acc + ang) * Math.PI / 180;
+      var large = ang > 180 ? 1 : 0;
+      var x0 = cx + R * Math.cos(a0), y0 = cy + R * Math.sin(a0);
+      var x1 = cx + R * Math.cos(a1), y1 = cy + R * Math.sin(a1);
+      var d = 'M' + cx + ',' + cy + ' L' + x0.toFixed(2) + ',' + y0.toFixed(2) +
+        ' A' + R + ',' + R + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ',' + y1.toFixed(2) + ' Z';
+      if (innerR > 0) {
+        var ix0 = cx + innerR * Math.cos(a1), iy0 = cy + innerR * Math.sin(a1);
+        var ix1 = cx + innerR * Math.cos(a0), iy1 = cy + innerR * Math.sin(a0);
+        d = 'M' + x0.toFixed(2) + ',' + y0.toFixed(2) + ' A' + R + ',' + R + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ',' + y1.toFixed(2) +
+          ' L' + ix0.toFixed(2) + ',' + iy0.toFixed(2) + ' A' + innerR + ',' + innerR + ' 0 ' + large + ' 0 ' + ix1.toFixed(2) + ',' + iy1.toFixed(2) + ' Z';
+      }
+      sv('path', { d: d, fill: cssCol(col), stroke: '#FFFFFF', 'stroke-width': Math.max(0.6, 1 * pt) }, root);
+      if (frac > 0.04) {
+        var mid = (acc + ang / 2) * Math.PI / 180, rr = innerR > 0 ? (R + innerR) / 2 : R * 0.65;
+        var dl2 = sv('text', {
+          x: cx + rr * Math.cos(mid), y: cy + rr * Math.sin(mid) + catFs * 0.35, 'text-anchor': 'middle',
+          'font-size': catFs, 'font-family': fontStack(ctx.theme.fonts.minor), fill: '#FFFFFF', 'font-weight': '600'
+        }, root);
+        var showPct = sers[0] && sers[0].dLbls && at(kid(sers[0].dLbls, 'showPercent'), 'val', '0') === '1';
+        dl2.textContent = showPct ? Math.round(frac * 100) + '%' : fmtNum(v, valFmt);
+      }
+      acc += ang;
+    });
+  }
+
+  /* legend drawing */
+  if (legendPos) {
+    var lfs2 = baseFont * 0.95;
+    var pieLegend = kind.indexOf('pie') >= 0 || kind.indexOf('doughnut') >= 0;
+    var names = pieLegend
+      ? (sers[0] && sers[0].cats.length ? sers[0].cats.slice() : ['Series 1'])
+      : sers.map(function (s, i) { return s.name || ('Series ' + (i + 1)); });
+    if (legendPos === 'r' || legendPos === 'l') {
+      var lx0 = legendPos === 'r' ? W - legendW + 6 : 6;
+      names.forEach(function (n, i) {
+        var y = padT + i * lfs2 * 1.9;
+        var lcol = pieLegend ? serColorPie(i, ctx, sers[0]) : chartColors(sers[i] || sers[0], i, ctx);
+        sv('rect', { x: lx0, y: y + lfs2 * 0.15, width: lfs2, height: lfs2, fill: cssCol(lcol) }, root);
+        var t6 = sv('text', {
+          x: lx0 + lfs2 * 1.5, y: y + lfs2 * 0.95, 'font-size': lfs2,
+          'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor
+        }, root);
+        t6.textContent = n;
+      });
+    } else {
+      var totalW = names.reduce(function (a, n) { return a + n.length * lfs2 * 0.55 + lfs2 * 2.4; }, 0);
+      var x0l = Math.max(6, (W - totalW) / 2), y0l = H - legendH + lfs2 * 0.4;
+      names.forEach(function (n, i) {
+        var lcol2 = pieLegend ? serColorPie(i, ctx, sers[0]) : chartColors(sers[i] || sers[0], i, ctx);
+        sv('rect', { x: x0l, y: y0l, width: lfs2, height: lfs2, fill: cssCol(lcol2) }, root);
+        var t7 = sv('text', { x: x0l + lfs2 * 1.4, y: y0l + lfs2 * 0.9, 'font-size': lfs2, 'font-family': fontStack(ctx.theme.fonts.minor), fill: textColor }, root);
+        t7.textContent = n;
+        x0l += n.length * lfs2 * 0.55 + lfs2 * 2.4;
+      });
+    }
+  }
+  return root;
+}
+function serColorPie(i, ctx, ser) {
+  var names = ['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
+  var base = hex2rgb(ctx.theme.get(names[i % 6]));
+  if (i >= 6) {
+    var hsl = rgb2hsl(base);
+    hsl.l = clamp01(hsl.l * (1 - 0.12 * Math.floor(i / 6)));
+    base = hsl2rgb(hsl);
+  }
+  return base;
+}
+
+/* ==== render.js ==== */
+/* ===================================================================
+   render.js — slide assembly: shapes, pictures, tables, charts, groups
+   =================================================================== */
+
+function rgbHex(c) {
+  function h(v) { var s = Math.round(Math.max(0, Math.min(255, v))).toString(16); return s.length < 2 ? '0' + s : s; }
+  return h(c.r) + h(c.g) + h(c.b);
+}
+
+/* ---------- transforms ---------- */
+function xfrmOf(node) {
+  var spPr = kid(node, 'spPr') || kid(node, 'grpSpPr');
+  var xfrm = (spPr && kid(spPr, 'xfrm')) || kid(node, 'xfrm');
+  if (!xfrm) return null;
+  var off = kid(xfrm, 'off'), ext = kid(xfrm, 'ext');
+  var o = {
+    x: num(at(off, 'x'), 0), y: num(at(off, 'y'), 0),
+    w: num(at(ext, 'cx'), 0), h: num(at(ext, 'cy'), 0),
+    rot: num(at(xfrm, 'rot'), 0) / 60000,
+    flipH: flag(xfrm, 'flipH'), flipV: flag(xfrm, 'flipV')
+  };
+  var chOff = kid(xfrm, 'chOff'), chExt = kid(xfrm, 'chExt');
+  if (chOff) o.chX = num(at(chOff, 'x'), 0), o.chY = num(at(chOff, 'y'), 0);
+  if (chExt) o.chW = num(at(chExt, 'cx'), 1), o.chH = num(at(chExt, 'cy'), 1);
+  return o;
+}
+function phKey(node) {
+  var ph = deepp(node, 'ph');
+  if (!ph) return null;
+  return { idx: at(ph, 'idx', null), type: at(ph, 'type', 'obj') };
+}
+function findPhInTree(tree, key) {
+  if (!tree || !key) return null;
+  var best = null, byType = null;
+  var nodes = tree.getElementsByTagNameNS('*', 'sp');
+  for (var i = 0; i < nodes.length; i++) {
+    var k = phKey(nodes[i]);
+    if (!k) continue;
+    if (key.idx != null && k.idx === key.idx) { best = nodes[i]; break; }
+    if (!byType && (k.type === key.type || (key.type === 'obj'))) byType = nodes[i];
+  }
+  return best || byType;
+}
+function phNodes(node, ctx) {
+  var key = phKey(node);
+  if (!key) return { l: null, m: null };
+  return { l: findPhInTree(ctx.layoutTree, key), m: findPhInTree(ctx.masterTree, key) };
+}
+function effectiveXfrm(node, ctx) {
+  var x = xfrmOf(node);
+  if (x) return x;
+  var ph = phNodes(node, ctx);
+  if (ph.l) { x = xfrmOf(ph.l); if (x) return x; }
+  if (ph.m) { x = xfrmOf(ph.m); if (x) return x; }
+  return null;
+}
+
+/* ---------- fills / strokes with theme style refs ---------- */
+function styleFill(sp, ctx) {
+  var st = kid(sp, 'style');
+  if (!st) return null;
+  var fr = kid(st, 'fillRef');
+  if (!fr) return null;
+  var idx = num(at(fr, 'idx'), 0);
+  if (!idx) return { type: 'none' };
+  var node = ctx.theme.fillStyles[idx - 1];
+  if (!node) return null;
+  var ph = colorOf(fr, ctx);
+  return fillDesc(node, ctx, ph ? rgbHex(ph) : null);
+}
+function styleLine(sp, ctx) {
+  var st = kid(sp, 'style');
+  if (!st) return null;
+  var lr = kid(st, 'lnRef');
+  if (!lr) return null;
+  var idx = num(at(lr, 'idx'), 0);
+  if (!idx) return null;
+  var node = ctx.theme.lnStyles[idx - 1];
+  if (!node) return null;
+  var ph = colorOf(lr, ctx);
+  var clone = node.cloneNode(true);
+  var fills = clone.getElementsByTagNameNS('*', 'solidFill');
+  if (fills.length) {
+    var c = fills[0].firstElementChild;
+    if (c && c.localName === 'schemeClr' && at(c, 'val') === 'phClr' && ph) {
+      var s = clone.ownerDocument.createElementNS(c.namespaceURI, 'a:srgbClr');
+      s.setAttribute('val', rgbHex(ph));
+      c.parentNode.replaceChild(s, c);
+    }
+  }
+  return clone;
+}
+function effectShadow(sp, ctx) {
+  var spPr = kid(sp, 'spPr');
+  var eff = spPr && kid(spPr, 'effectLst');
+  if (!eff) {
+    var st = kid(sp, 'style'), er = st && kid(st, 'effectRef');
+    var idx = er ? num(at(er, 'idx'), 0) : 0;
+    if (idx && ctx.theme.effectStyles[idx - 1]) eff = kid(ctx.theme.effectStyles[idx - 1], 'effectLst');
+  }
+  if (!eff) return null;
+  var sh = kid(eff, 'outerShdw');
+  if (!sh) return null;
+  var dir = num(at(sh, 'dir'), 0) / 60000 * Math.PI / 180;
+  var dist = num(at(sh, 'dist'), 0), blur = num(at(sh, 'blurRad'), 0);
+  var col = colorOf(sh, ctx) || { r: 0, g: 0, b: 0, a: 0.4 };
+  return {
+    x: Math.cos(dir) * dist, y: Math.sin(dir) * dist, blur: blur / 2, color: col
+  };
+}
+
+/* ---------- shape ---------- */
+function shapeBox(x, S) {
+  return {
+    left: x.x * S, top: x.y * S,
+    width: Math.max(0.5, x.w * S), height: Math.max(0.5, x.h * S)
+  };
+}
+function wrapEl(parent, x, S) {
+  var b = shapeBox(x, S);
+  var d = mk('div', 'sh', parent);
+  d.style.position = 'absolute';
+  d.style.left = b.left + 'px';
+  d.style.top = b.top + 'px';
+  d.style.width = b.width + 'px';
+  d.style.height = b.height + 'px';
+  var tf = [];
+  if (x.rot) tf.push('rotate(' + x.rot + 'deg)');
+  if (x.flipH) tf.push('scaleX(-1)');
+  if (x.flipV) tf.push('scaleY(-1)');
+  if (tf.length) {
+    d.style.transform = tf.join(' ');
+    d.style.transformOrigin = 'center center';
+  }
+  return { el: d, w: b.width, h: b.height };
+}
+
+async function renderSp(sp, ctx, parent) {
+  var x = effectiveXfrm(sp, ctx);
+  if (!x) return;
+  var box = wrapEl(parent, x, ctx.S);
+  var spPr = kid(sp, 'spPr');
+  var w = Math.max(0.5, x.w * ctx.S), h = Math.max(0.5, x.h * ctx.S);
+
+  var geomNode = spPr ? (kid(spPr, 'prstGeom') || kid(spPr, 'custGeom')) : null;
+  var prst = geomNode ? at(geomNode, 'prst', null) : null;
+  var pathD = null;
+  if (geomNode && geomNode.localName === 'custGeom') pathD = customPath(geomNode, w, h);
+  if (!pathD) pathD = presetPath(prst || 'rect', w, h, avList(geomNode));
+
+  var svgEl = sv('svg', { width: w, height: h, viewBox: '0 0 ' + w + ' ' + h, overflow: 'visible' }, box.el);
+  var defs = sv('defs', {}, svgEl);
+  var path = sv('path', { d: pathD }, svgEl);
+  path.setAttribute('fill-rule', 'evenodd');
+
+  var fNode = spPr ? (kid(spPr, 'solidFill') || kid(spPr, 'gradFill') || kid(spPr, 'blipFill') ||
+    kid(spPr, 'pattFill') || kid(spPr, 'noFill') || kid(spPr, 'grpFill')) : null;
+  var fd = fNode ? fillDesc(fNode, ctx) : styleFill(sp, ctx);
+  if (!fd) fd = { type: 'none' };
+  if (fd.type === 'blip') {
+    var url = await ctx.pkg.mediaUrl(await mediaTarget(ctx, fd.rid));
+    if (url) {
+      var cp = sv('clipPath', { id: uid('cp') }, defs);
+      sv('path', { d: pathD }, cp);
+      var im = sv('image', {
+        x: 0, y: 0, width: w, height: h, href: url, 'clip-path': 'url(#' + cp.id + ')',
+        preserveAspectRatio: 'none'
+      }, svgEl);
+    }
+    if (!url) path.setAttribute('fill', 'none');
+  } else {
+    applySvgFill(path, fd, ctx, defs, w, h);
+  }
+
+  var lnNode = spPr ? kid(spPr, 'ln') : null;
+  if (!lnNode) lnNode = styleLine(sp, ctx);
+  if (lnNode) {
+    var hasNoLine = kid(lnNode, 'noFill') != null;
+    if (!hasNoLine) {
+      applySvgStroke(path, lnNode, ctx, defs, ctx.S);
+      var strokeCol = path.getAttribute('stroke');
+      var arrows = arrowMarkers(lnNode, defs, strokeCol || '#000');
+      if (arrows.start) path.setAttribute('marker-start', arrows.start);
+      if (arrows.end) path.setAttribute('marker-end', arrows.end);
+    } else path.setAttribute('stroke', 'none');
+  } else path.setAttribute('stroke', 'none');
+
+  var sh = effectShadow(sp, ctx);
+  if (sh) {
+    box.el.style.filter = 'drop-shadow(' + (sh.x * ctx.S) + 'px ' + (sh.y * ctx.S) + 'px ' + (sh.blur * ctx.S) + 'px ' + cssCol(sh.color) + ')';
+  }
+
+  var txBody = kid(sp, 'txBody');
+  if (txBody && kids(txBody, 'p').length) {
+    var bodyPr = kid(txBody, 'bodyPr');
+    var af = bodyPr && kid(bodyPr, 'normAutofit');
+    var ph = phNodes(sp, ctx);
+    var tx = renderTxBody(txBody, w, h, ctx, sp, { shrink: !af, phL: ph.l, phM: ph.m });
+    box.el.appendChild(tx);
+  }
+}
+function avList(geomNode) {
+  var av = {}, lst = geomNode && kid(geomNode, 'avLst');
+  if (lst) kids(lst, 'gd').forEach(function (g) {
+    var f = at(g, 'fmla', 'val 0');
+    var m = f.match(/val\s+(-?[\d.]+)/);
+    av[at(g, 'name')] = m ? num(m[1], 0) : 0;
+  });
+  return av;
+}
+async function mediaTarget(ctx, rid) {
+  var rel = await ctx.pkg.relOf(ctx.slidePath, rid);
+  if (!rel) return null;
+  return rel.target;
+}
+
+/* ---------- picture ---------- */
+async function renderPic(pic, ctx, parent) {
+  var x = effectiveXfrm(pic, ctx);
+  if (!x) return;
+  var box = wrapEl(parent, x, ctx.S);
+  var w = Math.max(0.5, x.w * ctx.S), h = Math.max(0.5, x.h * ctx.S);
+  box.el.style.overflow = 'hidden';
+  var blipFill = deepp(pic, 'blipFill');
+  var blip = blipFill && kid(blipFill, 'blip');
+  if (!blip) return;
+  var blipRid = rid(blip, 'embed') || rid(blip, 'link');
+  var target = await mediaTarget(ctx, blipRid);
+  var url = target ? await ctx.pkg.mediaUrl(target) : null;
+  if (!url) {
+    box.el.style.background = '#EEEEEE';
+    return;
+  }
+  var img = mk('img', 'pic', box.el);
+  img.src = url;
+  img.draggable = false;
+  var sr = kid(blipFill, 'srcRect');
+  var l = 0, t = 0, r = 0, b = 0;
+  if (sr) {
+    l = num(at(sr, 'l'), 0) / 100000; t = num(at(sr, 't'), 0) / 100000;
+    r = num(at(sr, 'r'), 0) / 100000; b = num(at(sr, 'b'), 0) / 100000;
+  }
+  var alpha = deepp(blip, 'alphaModFix');
+  if (alpha) img.style.opacity = String(num(at(alpha, 'amt'), 100000) / 100000);
+  img.style.position = 'absolute';
+  img.style.maxWidth = 'none';
+  if (l || t || r || b) {
+    var iw = w / Math.max(0.01, 1 - l - r), ih = h / Math.max(0.01, 1 - t - b);
+    img.style.width = iw + 'px';
+    img.style.height = ih + 'px';
+    img.style.left = (-l * iw) + 'px';
+    img.style.top = (-t * ih) + 'px';
+    img.style.objectFit = 'fill';
+  } else {
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    img.style.left = '0px';
+    img.style.top = '0px';
+    img.style.objectFit = 'fill';
+  }
+  /* round-trip through geometry (e.g. rounded picture) */
+  var prst = at(deepp(pic, 'prstGeom'), 'prst', null);
+  if (prst === 'ellipse') box.el.style.borderRadius = '50%';
+  else if (prst === 'roundRect') box.el.style.borderRadius = (Math.min(w, h) * 0.16667) + 'px';
+  var lnNode = kid(kid(pic, 'spPr'), 'ln');
+  if (lnNode) {
+    var c = colorOf(kid(lnNode, 'solidFill'), ctx);
+    if (c) box.el.style.border = (num(at(lnNode, 'w'), 12700) * ctx.S) + 'px solid ' + cssCol(c);
+  }
+  var sh = effectShadow(pic, ctx);
+  if (sh) box.el.style.filter = 'drop-shadow(' + (sh.x * ctx.S) + 'px ' + (sh.y * ctx.S) + 'px ' + (sh.blur * ctx.S) + 'px ' + cssCol(sh.color) + ')';
+}
+
+/* ---------- table ---------- */
+function renderTable(tbl, ctx, parent, frameX) {
+  var box = wrapEl(parent, frameX, ctx.S);
+  box.el.style.overflow = 'hidden';
+  var S = ctx.S;
+  var cols = kids(kid(tbl, 'tblGrid'), 'gridCol').map(function (c) { return num(at(c, 'w'), 0); });
+  var totalW = cols.reduce(function (a, b) { return a + b; }, 0) || 1;
+  var rows = kids(tbl, 'tr');
+  var y = 0;
+  var hasStyle = !!(kid(tbl, 'tblPr') && kid(kid(tbl, 'tblPr'), 'tableStyleId'));
+  rows.forEach(function (tr) {
+    var rh = num(at(tr, 'h'), 370840);
+    var x = 0, ci = 0;
+    kids(tr, 'tc').forEach(function (tc) {
+      var tcPr = kid(tc, 'tcPr');
+      var span = num(at(tc, 'gridSpan'), 1);
+      var wsum = 0;
+      for (var k = 0; k < span && ci + k < cols.length; k++) wsum += cols[ci + k];
+      if (at(tc, 'hMerge') === '1' || at(tc, 'vMerge') === '1') { ci += span; return; }
+      var cell = mk('div', 'tc', box.el);
+      cell.style.position = 'absolute';
+      cell.style.left = (x * S) + 'px';
+      cell.style.top = (y * S) + 'px';
+      cell.style.width = (wsum * S) + 'px';
+      cell.style.height = (rh * S) + 'px';
+      cell.style.boxSizing = 'border-box';
+      cell.style.overflow = 'hidden';
+      var fill = tcPr ? (kid(tcPr, 'solidFill') || kid(tcPr, 'gradFill') || kid(tcPr, 'blipFill') || kid(tcPr, 'noFill')) : null;
+      if (fill) {
+        var fd = fillDesc(fill, ctx);
+        if (fd && fd.type === 'solid') cell.style.background = cssCol(fd.color);
+        else if (fd && fd.type === 'grad') cell.style.backgroundImage = cssGradient(fd.node, ctx);
+      }
+      var drawn = {};
+      ['lnL', 'lnR', 'lnT', 'lnB'].forEach(function (side) {
+        var ln = tcPr && kid(tcPr, side);
+        if (!ln) return;
+        drawn[side] = true;
+        var sf = kid(ln, 'solidFill');
+        if (!sf) return;
+        var c = colorOf(sf, ctx);
+        if (!c) return;
+        var bw = num(at(ln, 'w'), 12700) * S;
+        var css = Math.max(0.5, bw) + 'px solid ' + cssCol(c);
+        if (side === 'lnL') cell.style.borderLeft = css;
+        if (side === 'lnR') cell.style.borderRight = css;
+        if (side === 'lnT') cell.style.borderTop = css;
+        if (side === 'lnB') cell.style.borderBottom = css;
+      });
+      if (hasStyle) {
+        var def = Math.max(0.6, 0.75 * S * 12700) + 'px solid #D9D9D9';
+        if (!drawn.lnL) cell.style.borderLeft = def;
+        if (!drawn.lnR) cell.style.borderRight = def;
+        if (!drawn.lnT) cell.style.borderTop = def;
+        if (!drawn.lnB) cell.style.borderBottom = def;
+      }
+      var bodyPr = kid(tc, 'bodyPr');
+      var pad = [
+        num(at(bodyPr, 'tIns'), 45720), num(at(bodyPr, 'rIns'), 91440),
+        num(at(bodyPr, 'bIns'), 45720), num(at(bodyPr, 'lIns'), 91440)
+      ];
+      var txBody = kid(tc, 'txBody');
+      if (txBody) {
+        var t = renderTxBody(txBody, wsum * S, rh * S, ctx, tc, { shrink: false, pad: pad });
+        t.style.left = '0px'; t.style.top = '0px';
+        cell.appendChild(t);
+      }
+      x += wsum; ci += span;
+    });
+    y += rh;
+  });
+}
+
+/* ---------- groups ---------- */
+async function renderGroup(grp, ctx, parent) {
+  var x = xfrmOf(grp);
+  if (!x) return;
+  var box = wrapEl(parent, x, ctx.S);
+  box.el.style.overflow = 'visible';
+  var sx = (x.chW ? x.w / x.chW : 1), sy = (x.chH ? x.h / x.chH : 1);
+  var inner = mk('div', 'grp', box.el);
+  inner.style.position = 'absolute';
+  inner.style.left = '0px';
+  inner.style.top = '0px';
+  inner.style.width = (x.chW || x.w) * ctx.S + 'px';
+  inner.style.height = (x.chH || x.h) * ctx.S + 'px';
+  inner.style.transformOrigin = '0 0';
+  var chX = (x.chX || 0) * ctx.S, chY = (x.chY || 0) * ctx.S;
+  inner.style.transform = 'scale(' + sx + ',' + sy + ') translate(' + (-chX) + 'px,' + (-chY) + 'px)';
+  var tree = kid(grp, 'spTree') || grp;
+  await renderTree(tree, ctx, inner, true);
+}
+
+/* ---------- graphic frame ---------- */
+async function renderGraphicFrame(gf, ctx, parent) {
+  var x = effectiveXfrm(gf, ctx);
+  if (!x) return;
+  var gd = deepp(gf, 'graphicData');
+  var uri = at(gd, 'uri', '');
+  if (uri.indexOf('table') >= 0) {
+    var tbl = deepp(gd, 'tbl');
+    if (tbl) renderTable(tbl, ctx, parent, x);
+    return;
+  }
+  if (uri.indexOf('chart') >= 0) {
+    var relIds = deepp(gd, 'chart');
+    var chRid = rid(relIds, 'id');
+    var rel = chRid ? await ctx.pkg.relOf(ctx.slidePath, chRid) : null;
+    var chartRoot = rel ? await ctx.pkg.xml(rel.target) : null;
+    var box = wrapEl(parent, x, ctx.S);
+    var w = Math.max(0.5, x.w * ctx.S), h = Math.max(0.5, x.h * ctx.S);
+    if (chartRoot) {
+      try { box.el.appendChild(renderChart(chartRoot, w, h, ctx)); }
+      catch (e) { box.el.appendChild(unsupported('Chart could not be drawn')); }
+    } else box.el.appendChild(unsupported('Chart data missing'));
+    return;
+  }
+  if (uri.indexOf('diagram') >= 0) {
+    var ids = deepp(gd, 'relIds');
+    var dmRid = rid(ids, 'dm');
+    var relD = dmRid ? await ctx.pkg.relOf(ctx.slidePath, dmRid) : null;
+    var dataRoot = relD ? await ctx.pkg.xml(relD.target) : null;
+    var box2 = wrapEl(parent, x, ctx.S);
+    var drawing = dataRoot ? deepp(dataRoot, 'drawing') : null;
+    var tree = drawing ? deepp(drawing, 'spTree') : null;
+    if (tree) {
+      var inner = mk('div', 'grp', box2.el);
+      inner.style.position = 'absolute';
+      inner.style.left = '0px'; inner.style.top = '0px';
+      inner.style.width = box2.w + 'px'; inner.style.height = box2.h + 'px';
+      await renderTree(tree, ctx, inner, true);
+    } else {
+      box2.el.appendChild(unsupported('SmartArt (no fallback drawing)'));
+    }
+    return;
+  }
+  var box3 = wrapEl(parent, x, ctx.S);
+  box3.el.appendChild(unsupported('Object'));
+}
+function unsupported(msg) {
+  var d = mk('div', 'unsup');
+  d.textContent = msg;
+  return d;
+}
+
+/* ---------- shape tree ---------- */
+async function renderTree(tree, ctx, parent, skipPlaceholders) {
+  var nodes = kids(tree);
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    var ln = n.localName;
+    if (ln === 'nvGrpSpPr' || ln === 'grpSpPr') continue;
+    if (skipPlaceholders && phKey(n)) continue;
+    try {
+      if (ln === 'sp') await renderSp(n, ctx, parent);
+      else if (ln === 'pic') await renderPic(n, ctx, parent);
+      else if (ln === 'grpSp') await renderGroup(n, ctx, parent);
+      else if (ln === 'graphicFrame') await renderGraphicFrame(n, ctx, parent);
+      else if (ln === 'cxnSp') await renderSp(n, ctx, parent);
+    } catch (e) {
+      if (window.__PPTX_DEBUG) console.warn('shape failed', ln, e);
+    }
+  }
+}
+
+/* ---------- background ---------- */
+function bgFillOf(root, ctx) {
+  var bg = deepp(root, 'bg');
+  if (!bg) return null;
+  var bgPr = kid(bg, 'bgPr');
+  if (bgPr) {
+    var f = kid(bgPr, 'solidFill') || kid(bgPr, 'gradFill') || kid(bgPr, 'blipFill') || kid(bgPr, 'pattFill');
+    return f ? fillDesc(f, ctx) : null;
+  }
+  var bgRef = kid(bg, 'bgRef');
+  if (bgRef) {
+    var idx = num(at(bgRef, 'idx'), 0);
+    var node = ctx.theme.bgFills[idx - 1];
+    var ph = colorOf(bgRef, ctx);
+    if (node) return fillDesc(node, ctx, ph ? rgbHex(ph) : null);
+    if (ph) return { type: 'solid', color: ph };
+  }
+  return null;
+}
+async function applyBackground(el, desc, ctx) {
+  if (!desc) { el.style.background = '#FFFFFF'; return; }
+  if (desc.type === 'solid') el.style.background = cssCol(desc.color);
+  else if (desc.type === 'grad') el.style.backgroundImage = cssGradient(desc.node, ctx);
+  else if (desc.type === 'blip') {
+    var url = await ctx.pkg.mediaUrl(await mediaTarget(ctx, desc.rid));
+    if (url) {
+      el.style.backgroundImage = 'url("' + url + '")';
+      el.style.backgroundSize = 'cover';
+      el.style.backgroundPosition = 'center';
+    }
+  } else el.style.background = '#FFFFFF';
+}
+
+/* ---------- one slide ---------- */
+async function renderSlideTo(el, viewer, index) {
+  var info = viewer.slides[index];
+  var S = viewer.scale;
+  el.style.width = viewer.slideW * S + 'px';
+  el.style.height = viewer.slideH * S + 'px';
+  el.style.position = 'relative';
+  el.style.overflow = 'hidden';
+  el.innerHTML = '';
+  var pkg = viewer.pkg;
+  var slideRoot = await pkg.xml(info.path);
+  var layoutRoot = await pkg.xml(info.layoutPath);
+  var masterRoot = await pkg.xml(info.masterPath);
+  var clrMapNode = masterRoot ? deepp(masterRoot, 'clrMap') : null;
+  var clrMap = {};
+  if (clrMapNode) ['bg1', 'tx1', 'bg2', 'tx2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].forEach(function (k) {
+    clrMap[k] = at(clrMapNode, k, k);
+  });
+  var colorCtx = new ColorCtx(viewer.theme, clrMap);
+  var ctx = {
+    pkg: pkg, theme: viewer.theme, themeCtx: colorCtx,
+    layoutTree: layoutRoot ? deepp(layoutRoot, 'spTree') : null,
+    masterTree: masterRoot ? deepp(masterRoot, 'spTree') : null,
+    layout: { root: layoutRoot }, master: { root: masterRoot },
+    S: S, pt: 12700 * S, slidePath: info.path, offset: { x: 0, y: 0 }
+  };
+  ctx.themeColor = function (n) { return colorCtx.themeColor(n); };
+  ctx.colorCtx = colorCtx;
+
+  var bg = slideRoot ? bgFillOf(slideRoot, ctx) : null;
+  if (!bg && layoutRoot) bg = bgFillOf(layoutRoot, ctx);
+  if (!bg && masterRoot) bg = bgFillOf(masterRoot, ctx);
+  await applyBackground(el, bg, ctx);
+
+  var showMaster = !(slideRoot && at(slideRoot, 'showMasterSp') === '0');
+  var stage = mk('div', 'stage', el);
+  stage.style.position = 'absolute';
+  stage.style.inset = '0';
+  if (showMaster && ctx.masterTree) await renderTree(ctx.masterTree, ctx, stage, true);
+  if (showMaster && ctx.layoutTree) await renderTree(ctx.layoutTree, ctx, stage, true);
+  if (slideRoot) {
+    var st = deepp(slideRoot, 'spTree');
+    if (st) await renderTree(st, ctx, stage, false);
+  }
+}
+
+/* ==== pptx-doc.js ==== */
+/* ===================================================================
+   ui.js — viewer state, package loading, mobile gestures, chrome
+   =================================================================== */
+
+var BUILD = 'v1.hu025 · 2026-12-13 20:29Z';
+
+function Viewer() {
+  this.pkg = null;
+  this.slides = [];
+  this.index = 0;
+  this.zoom = 1;
+  this.panX = 0;
+  this.panY = 0;
+  this.fitS = 1;
+  this.renderedS = 0;
+  this.busy = false;
+}
+
+Viewer.prototype.open = async function (buf, name) {
+  var zip;
+  try { zip = new Zip(buf); } catch (e) { throw new Error('Not a valid .pptx file. (' + e.message + ')'); }
+  if (!zip.has('ppt/presentation.xml')) throw new Error('This file has no slides (no ppt/presentation.xml). Is it a .pptx?');
+  this.pkg = new Pkg(zip);
+  var pkg = this.pkg;
+
+  var pres = await pkg.xml('ppt/presentation.xml');
+  if (!pres) throw new Error('Could not read ppt/presentation.xml');
+  var sldSz = kid(pres, 'sldSz');
+  this.slideW = num(at(sldSz, 'cx'), 12192000);
+  this.slideH = num(at(sldSz, 'cy'), 6858000);
+
+  var rels = await pkg.rels('ppt/presentation.xml');
+  var sldIds = kids(kid(pres, 'sldIdLst'), 'sldId');
+  var slides = [];
+  for (var i = 0; i < sldIds.length; i++) {
+    var sid = rid(sldIds[i], 'id') || sldIds[i].getAttribute('id');
+    var rel = rels.get(sid);
+    if (!rel) continue;
+    var s = { path: rel.target, layoutPath: null, masterPath: null };
+    var srels = await pkg.rels(s.path);
+    srels.forEach(function (r) {
+      if (r.type.indexOf('slideLayout') >= 0) s.layoutPath = r.target;
+    });
+    if (s.layoutPath) {
+      var lrels = await pkg.rels(s.layoutPath);
+      lrels.forEach(function (r) {
+        if (r.type.indexOf('slideMaster') >= 0) s.masterPath = r.target;
+      });
+    }
+    slides.push(s);
+  }
+  if (!slides.length) throw new Error('The presentation has no slides.');
+  this.slides = slides;
+
+  /* theme of first master */
+  var themePath = null;
+  if (slides[0].masterPath) {
+    var mrels = await pkg.rels(slides[0].masterPath);
+    mrels.forEach(function (r) { if (r.type.indexOf('theme') >= 0) themePath = r.target; });
+  }
+  var themeRoot = themePath ? await pkg.xml(themePath) : null;
+  this.theme = new Theme(themeRoot);
+
+  /* title */
+  var core = await pkg.xml('docProps/core.xml');
+  var t = core ? deepp(core, 'title') : null;
+  this.title = (t && t.textContent.trim()) || name || 'Presentation';
+
+  this.index = 0;
+  this.zoom = 1; this.panX = 0; this.panY = 0;
+  this.titles = [];
+  for (var j = 0; j < slides.length; j++) this.titles.push(null);
+};
+
+Viewer.prototype.notes = async function (i) {
+  var s = this.slides[i];
+  if (!s) return '';
+  var rels = await this.pkg.rels(s.path), target = null;
+  rels.forEach(function (r) { if (r.type.indexOf('notesSlide') >= 0) target = r.target; });
+  if (!target) return '';
+  var root = await this.pkg.xml(target);
+  if (!root) return '';
+  var out = [];
+  deepl(root, 'p').forEach(function (p) {
+    var line = deepl(p, 't').map(function (t) { return t.textContent; }).join('');
+    if (line.trim()) out.push(line);
+  });
+  return out.join('\n');
+};
+
+Viewer.prototype.titleOf = function (i) {
+  var self = this;
+  if (this.titles[i] != null) return Promise.resolve(this.titles[i]);
+  return this.pkg.xml(this.slides[i].path).then(function (root) {
+    var txt = '';
+    if (root) {
+      var sps = deepl(root, 'sp');
+      for (var k = 0; k < sps.length && !txt; k++) {
+        var ph = deepp(sps[k], 'ph');
+        var type = ph ? at(ph, 'type', 'obj') : null;
+        var tx = deepp(sps[k], 'txBody');
+        if (tx && (type === 'title' || type === 'ctrTitle')) {
+          txt = deepl(tx, 't').map(function (t) { return t.textContent; }).join(' ').trim();
+        }
+      }
+      if (!txt) {
+        var all = deepl(root, 't');
+        if (all.length) txt = all[0].textContent.trim();
+      }
+    }
+    self.titles[i] = txt || '';
+    return self.titles[i];
+  });
+};
+
+/* ==== docx.js ==== */
+/* ===================================================================
+   docx.js — Word document renderer (styles, numbering, tables, pages)
+   =================================================================== */
+
+var PX_TW = 96 / 1440;          /* twips -> css px at 96 dpi */
+function tw(v) { return num(v, 0) * PX_TW; }
+
+function DocxDoc() {
+  this.pages = [];
+  this.pageW = 794;
+  this.pageH = 1123;
+  this.title = 'Document';
+  this.numCounters = {};
+}
+
+DocxDoc.prototype.open = async function (zip, name) {
+  var pkg = new Pkg(zip);
+  this.pkg = pkg;
+  this.name = name || 'Document';
+  this.docRoot = await pkg.xml('word/document.xml');
+  if (!this.docRoot) throw new Error('This file has no Word document part.');
+  this.stylesRoot = await pkg.xml('word/styles.xml');
+  this.numRoot = await pkg.xml('word/numbering.xml');
+  this.theme = new Theme(await pkg.xml('word/theme/theme1.xml'));
+  this.rels = await pkg.rels('word/document.xml');
+  this.defPPr = null; this.defRPr = null;
+  var dd = this.stylesRoot ? kid(this.stylesRoot, 'docDefaults') : null;
+  if (dd) {
+    var rp = kid(dd, 'rPrDefault'), pp = kid(dd, 'pPrDefault');
+    this.defRPr = rp ? kid(rp, 'rPr') : null;
+    this.defPPr = pp ? kid(pp, 'pPr') : null;
+  }
+  this.styles = this.readStyles();
+  this.nums = this.readNumbering();
+  this.body = kid(this.docRoot, 'body');
+  this.sect = this.readSect(kid(this.body, 'sectPr'));
+  var core = await pkg.xml('docProps/core.xml');
+  var t = core ? deepp(core, 'title') : null;
+  this.title = (t && t.textContent.trim()) || this.name;
+};
+
+DocxDoc.prototype.readStyles = function () {
+  var out = {};
+  if (!this.stylesRoot) return out;
+  kids(this.stylesRoot, 'style').forEach(function (st) {
+    var id = at(st, 'styleId', '');
+    out[id] = {
+      type: at(st, 'type', 'paragraph'),
+      basedOn: at(kid(st, 'basedOn'), 'val', null),
+      name: at(kid(st, 'name'), 'val', ''),
+      pPr: kid(st, 'pPr'),
+      rPr: kid(st, 'rPr'),
+      tblPr: kid(st, 'tblPr')
+    };
+  });
+  return out;
+};
+
+DocxDoc.prototype.chain = function (id) {
+  var out = [], seen = {}, guard = 0;
+  while (id && this.styles[id] && !seen[id] && guard++ < 20) {
+    seen[id] = 1;
+    out.unshift(this.styles[id]);
+    id = this.styles[id].basedOn;
+  }
+  return out;
+};
+
+DocxDoc.prototype.readNumbering = function () {
+  var out = {}, abs = {};
+  if (!this.numRoot) return out;
+  kids(this.numRoot, 'abstractNum').forEach(function (a) {
+    abs[at(a, 'abstractNumId', '')] = a;
+  });
+  kids(this.numRoot, 'num').forEach(function (n) {
+    var id = at(n, 'numId', '');
+    var a = kid(n, 'abstractNumId');
+    out[id] = { abs: a ? abs[at(a, 'val', '')] : null, overrides: kids(n, 'lvlOverride') };
+  });
+  return out;
+};
+
+DocxDoc.prototype.readSect = function (sect) {
+  var w = 11906, h = 16838;
+  var mar = { top: 1440, right: 1440, bottom: 1440, left: 1440, header: 720, footer: 720 };
+  if (sect) {
+    var sz = kid(sect, 'pgSz'), m = kid(sect, 'pgMar');
+    if (sz) { w = num(at(sz, 'w'), w); h = num(at(sz, 'h'), h); }
+    if (m) ['top', 'right', 'bottom', 'left', 'header', 'footer'].forEach(function (k) {
+      if (at(m, k) != null) mar[k] = num(at(m, k), mar[k]);
+    });
+  }
+  return { w: tw(w), h: tw(h), mar: {
+    top: tw(mar.top), right: tw(mar.right), bottom: tw(mar.bottom), left: tw(mar.left),
+    header: tw(mar.header), footer: tw(mar.footer)
+  } };
+};
+
+/* ---------- property resolution ---------- */
+function pMerge(t, pPr) {
+  if (!pPr) return t;
+  var jc = kid(pPr, 'jc');
+  if (jc) t.jc = at(jc, 'val', 'left');
+  var sp = kid(pPr, 'spacing');
+  if (sp) {
+    if (at(sp, 'before') != null) t.before = num(at(sp, 'before'), 0);
+    if (at(sp, 'after') != null) t.after = num(at(sp, 'after'), 0);
+    if (at(sp, 'line') != null) t.line = num(at(sp, 'line'), 240);
+    if (at(sp, 'lineRule') != null) t.lineRule = at(sp, 'lineRule');
+  }
+  var ind = kid(pPr, 'ind');
+  if (ind) {
+    if (at(ind, 'left') != null || at(ind, 'start') != null) t.indLeft = num(at(ind, 'left', at(ind, 'start')), 0);
+    if (at(ind, 'right') != null || at(ind, 'end') != null) t.indRight = num(at(ind, 'right', at(ind, 'end')), 0);
+    if (at(ind, 'firstLine') != null) { t.firstLine = num(at(ind, 'firstLine'), 0); t.hanging = null; }
+    if (at(ind, 'hanging') != null) { t.hanging = num(at(ind, 'hanging'), 0); t.firstLine = null; }
+  }
+  var numPr = kid(pPr, 'numPr');
+  if (numPr) {
+    var nid = kid(numPr, 'numId'), il = kid(numPr, 'ilvl');
+    if (nid) t.numId = at(nid, 'val', null);
+    if (il) t.ilvl = num(at(il, 'val'), 0);
+  }
+  if (kid(pPr, 'shd')) {
+    var shd = kid(pPr, 'shd');
+    var fill = at(shd, 'fill', null);
+    if (fill && fill !== 'auto') t.shd = '#' + fill;
+  }
+  var pbb = kid(pPr, 'pageBreakBefore');
+  if (pbb && at(pbb, 'val', 'true') !== '0' && at(pbb, 'val', 'true') !== 'false') t.pageBreak = true;
+  var rPr = kid(pPr, 'rPr');
+  if (rPr) rMerge(t, rPr, null);
+  return t;
+}
+function rMerge(t, rPr, ctx) {
+  if (!rPr) return t;
+  function onoff(name) {
+    var e = kid(rPr, name);
+    if (!e) return null;
+    var v = at(e, 'val', 'true');
+    return !(v === '0' || v === 'false' || v === 'off');
+  }
+  var b = onoff('b'); if (b !== null) t.b = b;
+  var i = onoff('i'); if (i !== null) t.i = i;
+  var st = onoff('strike'); if (st !== null) t.strike = st;
+  var dst = onoff('dstrike'); if (dst !== null) t.strike = dst;
+  var cp = onoff('caps'); if (cp !== null) t.caps = cp;
+  var u = kid(rPr, 'u');
+  if (u) t.u = at(u, 'val', 'single') !== 'none';
+  var sz = kid(rPr, 'sz');
+  if (sz) t.sz = num(at(sz, 'val'), t.sz * 2) / 2;
+  var szcs = kid(rPr, 'szCs');
+  if (szcs && !sz) t.sz = num(at(szcs, 'val'), t.sz * 2) / 2;
+  var col = kid(rPr, 'color');
+  if (col) {
+    if (at(col, 'themeColor')) t.color = themeHex(ctx, at(col, 'themeColor'), at(col, 'themeTint'), at(col, 'themeShade'));
+    else if (at(col, 'val') && at(col, 'val') !== 'auto') t.color = '#' + at(col, 'val');
+  }
+  var f = kid(rPr, 'rFonts');
+  if (f) {
+    var ff = at(f, 'ascii', null) || at(f, 'hAnsi', null);
+    if (ff) t.font = ff;
+  }
+  var hl = kid(rPr, 'highlight');
+  if (hl) {
+    var hv = at(hl, 'val', null);
+    if (hv && hv !== 'none') t.hl = hv;
+  }
+  var shd = kid(rPr, 'shd');
+  if (shd && at(shd, 'fill') && at(shd, 'fill') !== 'auto') t.shd = '#' + at(shd, 'fill');
+  var va = kid(rPr, 'vertAlign');
+  if (va) t.va = at(va, 'val', null);
+  var sp = kid(rPr, 'spacing');
+  if (sp) t.spacing = num(at(sp, 'val'), 0) / 20;
+  return t;
+}
+var HL_MAP = {
+  yellow: '#FFFF00', green: '#00FF00', cyan: '#00FFFF', magenta: '#FF00FF', blue: '#0000FF',
+  red: '#FF0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080',
+  darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#C0C0C0', black: '#000000', white: '#FFFFFF'
+};
+function mapSymbols(s) {
+  var out = '';
+  var map = { 0xB7: '\u2022', 0xA7: '\u25AA', 0x6E: '\u25A0', 0xD8: '\u27A2', 0xFC: '\u2713', 0x76: '\u2756', 0x9F: '\u2022', 0xD0: '\u2013', 0xE0: '\u2192' };
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c >= 0xF000 && c <= 0xF0FF) {
+      out += map[c - 0xF000] || String.fromCharCode(c - 0xF000);
+    } else out += s[i];
+  }
+  return out;
+}
+function themeHex(ctx, name, tint, shade) {
+  var map = { dark1: 'dk1', light1: 'lt1', dark2: 'dk2', light2: 'lt2', text1: 'dk1', background1: 'lt1', text2: 'dk2', background2: 'lt2' };
+  var key = map[name] || name;
+  var hex = ctx && ctx.theme ? ctx.theme.get(key) : '000000';
+  var c = hex2rgb(hex);
+  if (tint) {
+    var k = parseInt(tint, 16) / 255;
+    c = { r: c.r + (255 - c.r) * (1 - k), g: c.g + (255 - c.g) * (1 - k), b: c.b + (255 - c.b) * (1 - k), a: 1 };
+  }
+  if (shade) {
+    var s = parseInt(shade, 16) / 255;
+    c = { r: c.r * s, g: c.g * s, b: c.b * s, a: 1 };
+  }
+  return cssCol(c);
+}
+
+DocxDoc.prototype.pProps = function (p) {
+  var t = {
+    jc: 'left', before: 0, after: 0, line: 240, lineRule: 'auto',
+    indLeft: 0, indRight: 0, firstLine: null, hanging: null,
+    numId: null, ilvl: 0, shd: null, pageBreak: false, sz: 11, b: false, i: false, u: false,
+    strike: false, color: '#000000', font: 'Calibri', hl: null, va: null, caps: false, spacing: 0
+  };
+  rMerge(t, this.defRPr, this);
+  pMerge(t, this.defPPr);
+  var pPr = kid(p, 'pPr');
+  var stId = pPr ? at(kid(pPr, 'pStyle'), 'val', null) : null;
+  if (stId) {
+    var chain = this.chain(stId);
+    for (var i = 0; i < chain.length; i++) {
+      pMerge(t, chain[i].pPr);
+      rMerge(t, chain[i].rPr, this);
+    }
+  }
+  pMerge(t, pPr);
+  return t;
+};
+
+DocxDoc.prototype.rProps = function (r, base) {
+  var t = {};
+  for (var k in base) t[k] = base[k];
+  var rPr = kid(r, 'rPr');
+  if (rPr) {
+    var rs = at(kid(rPr, 'rStyle'), 'val', null);
+    if (rs) this.chain(rs).forEach(function (s) { rMerge(t, s.rPr, this); }, this);
+    rMerge(t, rPr, this);
+  }
+  return t;
+};
+
+/* ---------- numbering ---------- */
+function fmtNum(n, fmt) {
+  switch (fmt) {
+    case 'decimal': return String(n);
+    case 'decimalZero': return n < 10 ? '0' + n : String(n);
+    case 'lowerLetter': return String.fromCharCode(97 + (n - 1) % 26);
+    case 'upperLetter': return String.fromCharCode(65 + (n - 1) % 26);
+    case 'lowerRoman': return roman(n).toLowerCase();
+    case 'upperRoman': return roman(n).toUpperCase();
+    case 'bullet': return '';
+    default: return String(n);
+  }
+}
+DocxDoc.prototype.numLevel = function (numId, ilvl) {
+  var def = this.nums[numId];
+  if (!def || !def.abs) return null;
+  var lvls = kids(def.abs, 'lvl');
+  for (var i = 0; i < lvls.length; i++) if (num(at(lvls[i], 'ilvl'), 0) === ilvl) return lvls[i];
+  return null;
+};
+DocxDoc.prototype.marker = function (st) {
+  var lvl = this.numLevel(st.numId, st.ilvl);
+  if (!lvl) return null;
+  var fmt = at(kid(lvl, 'numFmt'), 'val', 'decimal');
+  var text = at(kid(lvl, 'lvlText'), 'val', '%1.');
+  var start = num(at(kid(lvl, 'start'), 'val'), 1);
+  var key = st.numId + ':' + st.ilvl;
+  this.numCounters[key] = (this.numCounters[key] || (start - 1)) + 1;
+  /* reset deeper levels */
+  var self = this;
+  Object.keys(this.numCounters).forEach(function (k) {
+    var parts = k.split(':');
+    if (parts[0] === String(st.numId) && num(parts[1], 0) > st.ilvl) delete self.numCounters[k];
+  });
+  var out = text.replace(/%(\d)/g, function (m, d) {
+    var lv = num(d, 1) - 1;
+    var v = self.numCounters[st.numId + ':' + lv] || 1;
+    var l2 = self.numLevel(st.numId, lv);
+    var f2 = l2 ? at(kid(l2, 'numFmt'), 'val', 'decimal') : 'decimal';
+    return f2 === 'bullet' ? '' : fmtNum(v, f2);
+  });
+  var ind = kid(kid(lvl, 'pPr'), 'ind');
+  var shown = mapSymbols(fmt === 'bullet' ? text : out);
+  return {
+    text: shown,
+    bullet: fmt === 'bullet',
+    indLeft: ind ? tw(num(at(ind, 'left', at(ind, 'start')), 0)) : null,
+    hanging: ind ? tw(num(at(ind, 'hanging'), 0)) : null
+  };
+};
+
+/* ---------- rendering ---------- */
+DocxDoc.prototype.mediaUrlFor = async function (rid) {
+  var rel = this.rels.get(rid);
+  if (!rel) return null;
+  return this.pkg.mediaUrl(rel.target);
+};
+
+DocxDoc.prototype.runStyle = function (st, ctx) {
+  var s = [];
+  if (st.b) s.push('font-weight:700');
+  if (st.i) s.push('font-style:italic');
+  var deco = [];
+  if (st.u) deco.push('underline');
+  if (st.strike) deco.push('line-through');
+  if (deco.length) s.push('text-decoration:' + deco.join(' '));
+  if (st.sz) s.push('font-size:' + (st.sz * 96 / 72).toFixed(2) + 'px');
+  if (st.color) s.push('color:' + st.color);
+  if (st.font) s.push('font-family:' + fontStack(st.font));
+  if (st.hl) s.push('background:' + (HL_MAP[st.hl] || st.hl));
+  if (st.shd) s.push('background:' + st.shd);
+  if (st.va === 'superscript') s.push('vertical-align:super;font-size:0.7em');
+  if (st.va === 'subscript') s.push('vertical-align:sub;font-size:0.7em');
+  if (st.spacing) s.push('letter-spacing:' + st.spacing.toFixed(2) + 'px');
+  return s.join(';');
+};
+
+DocxDoc.prototype.buildParagraph = async function (p, ctx, out) {
+  var st = this.pProps(p);
+  var div = mk('div', 'dp');
+  var lineH;
+  if (st.lineRule === 'exact' || st.lineRule === 'atLeast') {
+    lineH = (st.line / 20) * 96 / 72;
+    if (st.lineRule === 'atLeast') div.style.minHeight = lineH + 'px';
+    lineH = lineH + 'px';
+  } else {
+    lineH = ((st.line || 240) / 240) * 1.22;
+  }
+  div.style.lineHeight = lineH;
+  div.style.fontSize = (st.sz * 96 / 72).toFixed(2) + 'px';
+  div.style.fontFamily = fontStack(st.font);
+  div.style.color = st.color;
+  div.style.marginTop = tw(st.before) + 'px';
+  div.style.marginBottom = tw(st.after) + 'px';
+  div.style.paddingLeft = tw(st.indLeft) + 'px';
+  div.style.paddingRight = tw(st.indRight) + 'px';
+  var firstInd = st.firstLine != null ? tw(st.firstLine) : (st.hanging != null ? -tw(st.hanging) : 0);
+  div.style.textIndent = firstInd + 'px';
+  div.style.textAlign = st.jc === 'both' || st.jc === 'distribute' ? 'justify'
+    : st.jc === 'center' ? 'center' : st.jc === 'right' || st.jc === 'end' ? 'right' : 'left';
+  if (st.shd) div.style.background = st.shd;
+  if (st.caps) div.style.textTransform = 'uppercase';
+
+  /* numbering */
+  if (st.numId && st.numId !== '0') {
+    var mk2 = this.marker(st);
+    if (mk2) {
+      if (mk2.indLeft != null) {
+        div.style.paddingLeft = mk2.indLeft + 'px';
+        div.style.textIndent = -(mk2.hanging || mk2.indLeft) + 'px';
+      }
+      var span = mk('span', 'dnum');
+      span.textContent = mk2.bullet ? (mk2.text || '\u2022') : mk2.text;
+      span.style.display = 'inline-block';
+      span.style.textIndent = '0px';
+      span.style.width = (mk2.hanging || 18) + 'px';
+      span.style.fontFamily = fontStack(st.font);
+      div.appendChild(span);
+    }
+  }
+
+  var seg = div;
+  var segs = [div];
+  await this.appendRuns(seg, p, st, ctx, segs);
+
+  segs.forEach(function (s) {
+    if (s.dataset.brk === '1') out.push({ el: s, pageBreak: true });
+    else out.push({ el: s });
+  });
+};
+
+DocxDoc.prototype.appendRuns = async function (div, node, pst, ctx, segs) {
+  var self = this;
+  var children = kids(node);
+  for (var i = 0; i < children.length; i++) {
+    var c = children[i];
+    var ln = c.localName;
+    if (ln === 'r') {
+      var rs = this.rProps(c, pst);
+      var parts = kids(c);
+      for (var j = 0; j < parts.length; j++) {
+        var pc = parts[j], pl = pc.localName;
+        if (pl === 't') {
+          var sp = mk('span', 'dr');
+          sp.setAttribute('style', this.runStyle(rs, ctx));
+          sp.textContent = pc.textContent;
+          div.appendChild(sp);
+        } else if (pl === 'tab') {
+          var tb = mk('span');
+          tb.innerHTML = '&nbsp;&nbsp;&nbsp;&nbsp;';
+          div.appendChild(tb);
+        } else if (pl === 'br') {
+          if (at(pc, 'type') === 'page') {
+            var nd = mk('div', 'dp');
+            nd.dataset.brk = '1';
+            nd.style.cssText = div.style.cssText;
+            segs.push(nd);
+            div = nd;
+          } else {
+            div.appendChild(mk('br'));
+          }
+        } else if (pl === 'drawing') {
+          var img = await this.buildDrawing(pc);
+          if (img) div.appendChild(img);
+        } else if (pl === 'sym') {
+          var ch = String.fromCharCode(parseInt(at(pc, 'char', 'F0B7'), 16) - 0xF000);
+          var sy = mk('span', '', div);
+          sy.textContent = ch;
+        } else if (pl === 'fldChar' || pl === 'instrText') {
+          /* fields: the cached result is rendered as ordinary runs */
+        } else if (pl === 'noBreakHyphen') {
+          div.appendChild(document.createTextNode('\u2011'));
+        }
+      }
+    } else if (ln === 'hyperlink') {
+      var hs = {};
+      for (var k in pst) hs[k] = pst[k];
+      hs.color = '#0B5CAB'; hs.u = true;
+      await this.appendRuns(div, c, hs, ctx, segs);
+    } else if (ln === 'fldSimple') {
+      var fld = mk('span');
+      fld.textContent = deepl(c, 't').map(function (t) { return t.textContent; }).join('');
+      if ((at(c, 'instr', '') || '').indexOf('PAGE') >= 0) fld.dataset.page = '1';
+      div.appendChild(fld);
+    } else if (ln === 'sdt') {
+      var sc = kid(c, 'sdtContent');
+      if (sc) await this.appendRuns(div, sc, pst, ctx, segs);
+    } else if (ln === 'smartTag' || ln === 'ins' || ln === 'customXml') {
+      await this.appendRuns(div, c, pst, ctx, segs);
+    }
+  }
+};
+
+DocxDoc.prototype.buildDrawing = async function (drawing) {
+  var blip = deepp(drawing, 'blip');
+  if (!blip) return null;
+  var relId = rid(blip, 'embed') || rid(blip, 'link');
+  var url = relId ? await this.mediaUrlFor(relId) : null;
+  if (!url) return null;
+  var ext = deepp(drawing, 'ext');
+  var cx = ext ? num(at(ext, 'cx'), 0) : 0, cy = ext ? num(at(ext, 'cy'), 0) : 0;
+  var img = mk('img', 'dimg');
+  img.src = url;
+  if (cx) img.style.width = (cx / 914400 * 96).toFixed(1) + 'px';
+  if (cy) img.style.height = (cy / 914400 * 96).toFixed(1) + 'px';
+  return img;
+};
+
+/* ---------- tables ---------- */
+function borderCss(ln) {
+  if (!ln) return null;
+  var val = at(ln, 'val', 'single');
+  if (val === 'none' || val === 'nil') return 'none';
+  var sz = num(at(ln, 'sz'), 4) / 8;          /* eighths of a point */
+  var px = Math.max(0.6, sz * 96 / 72);
+  var col = at(ln, 'color', '000000');
+  if (!col || col === 'auto') col = '000000';
+  var style = val === 'dashed' || val === 'dashSmallGap' ? 'dashed'
+    : val === 'dotted' ? 'dotted' : val === 'double' ? 'double' : 'solid';
+  return px.toFixed(2) + 'px ' + style + ' #' + col;
+}
+DocxDoc.prototype.buildTable = async function (tbl, ctx) {
+  var table = mk('table', 'dtbl');
+  table.style.borderCollapse = 'collapse';
+  table.style.tableLayout = 'fixed';
+  var grid = kids(kid(tbl, 'tblGrid'), 'gridCol').map(function (c) { return tw(at(c, 'w')); });
+  if (grid.length) {
+    var cg = mk('colgroup');
+    grid.forEach(function (w) { var col = mk('col'); col.style.width = w + 'px'; cg.appendChild(col); });
+    table.appendChild(cg);
+  }
+  var tblPr = kid(tbl, 'tblPr');
+  var tb = tblPr ? kid(tblPr, 'tblBorders') : null;
+  if (!tb && tblPr) {
+    var stId = at(kid(tblPr, 'tblStyle'), 'val', null);
+    if (stId && this.styles[stId] && this.styles[stId].tblPr) tb = kid(this.styles[stId].tblPr, 'tblBorders');
+  }
+  var cellMar = tblPr ? kid(tblPr, 'tblCellMar') : null;
+  var padL = cellMar && kid(cellMar, 'left') ? tw(num(at(kid(cellMar, 'left'), 'w'), 108)) : tw(108);
+  var padR = cellMar && kid(cellMar, 'right') ? tw(num(at(kid(cellMar, 'right'), 'w'), 108)) : tw(108);
+  var padT = cellMar && kid(cellMar, 'top') ? tw(num(at(kid(cellMar, 'top'), 'w'), 0)) : 0;
+  var padB = cellMar && kid(cellMar, 'bottom') ? tw(num(at(kid(cellMar, 'bottom'), 'w'), 0)) : 0;
+
+  var rows = kids(tbl, 'tr');
+  /* pre-scan vertical merges */
+  var gridCells = [];
+  rows.forEach(function (tr, ri) {
+    gridCells[ri] = gridCells[ri] || [];
+    var ci = 0;
+    kids(tr, 'tc').forEach(function (tc) {
+      while (gridCells[ri][ci]) ci++;
+      var tcPr = kid(tc, 'tcPr');
+      var span = tcPr && kid(tcPr, 'gridSpan') ? num(at(kid(tcPr, 'gridSpan'), 'val'), 1) : 1;
+      var vm = tcPr ? at(kid(tcPr, 'vMerge'), 'val', null) : null;
+      var cont = tcPr && kid(tcPr, 'vMerge') && !vm;
+      for (var k = 0; k < span; k++) gridCells[ri][ci + k] = { tc: tc, cont: cont, start: k === 0, span: span };
+      tc.__ci = ci; tc.__span = span; tc.__cont = cont; tc.__ri = ri;
+      ci += span;
+    });
+  });
+
+  for (var ri2 = 0; ri2 < rows.length; ri2++) {
+    var trEl = mk('tr');
+    var trH = rows[ri2].getAttribute('trPr') ? null : null;
+    var trPr = kid(rows[ri2], 'trPr');
+    if (trPr && kid(trPr, 'trHeight')) {
+      var hh = num(at(kid(trPr, 'trHeight'), 'val'), 0);
+      if (hh) trEl.style.height = tw(hh) + 'px';
+    }
+    if (trPr && kid(trPr, 'tblHeader')) trEl.className = 'thdr';
+    kids(rows[ri2], 'tc').forEach(function (tc) {
+      if (tc.__cont) return;
+      var tcPr = kid(tc, 'tcPr');
+      var span = tc.__span || 1;
+      var rowspan = 1;
+      for (var r2 = tc.__ri + 1; r2 < rows.length; r2++) {
+        var probe = gridCells[r2] && gridCells[r2][tc.__ci];
+        if (probe && probe.cont && probe.tc) rowspan++;
+        else break;
+      }
+      var td = mk('td');
+      if (span > 1) td.colSpan = span;
+      if (rowspan > 1) td.rowSpan = rowspan;
+      td.style.padding = padT + 'px ' + padR + 'px ' + padB + 'px ' + padL + 'px';
+      if (tcPr) {
+        var w = kid(tcPr, 'tcW');
+        if (w && at(w, 'w')) td.style.width = tw(at(w, 'w')) + 'px';
+        var shd = kid(tcPr, 'shd');
+        if (shd && at(shd, 'fill') && at(shd, 'fill') !== 'auto') td.style.background = '#' + at(shd, 'fill');
+        var va = at(tcPr, 'vAlign', null);
+        if (va) td.style.verticalAlign = va === 'center' ? 'middle' : va === 'bottom' ? 'bottom' : 'top';
+        var tcb = kid(tcPr, 'tcBorders');
+        var map = { top: 'Top', left: 'Left', bottom: 'Bottom', right: 'Right' };
+        ['top', 'left', 'bottom', 'right'].forEach(function (side) {
+          var ln = tcb && kid(tcb, side);
+          var css = ln ? borderCss(ln) : null;
+          if (css === 'none') td.style['border' + map[side]] = 'none';
+          else if (css) td.style['border' + map[side]] = css;
+          else if (tb) {
+            var bl = kid(tb, side);
+            var c2 = bl ? borderCss(bl) : null;
+            if (c2 && c2 !== 'none') td.style['border' + map[side]] = c2;
+            else {
+              var ins = side === 'left' ? kid(tb, 'insideV') : side === 'right' ? kid(tb, 'insideV')
+                : side === 'top' ? kid(tb, 'insideH') : kid(tb, 'insideH');
+              var c3 = ins ? borderCss(ins) : null;
+              if (c3 && c3 !== 'none') td.style['border' + map[side]] = c3;
+            }
+          }
+        });
+      }
+      var cellBlocks = [];
+      kids(tc).forEach(function (n) {
+        if (n.localName === 'p' || n.localName === 'tbl' || n.localName === 'sdt') cellBlocks.push(n);
+      });
+      cellBlocks.forEach(function (n) {
+        if (n.localName === 'tbl') {
+          /* nested table — render synchronously-ish */
+          cellBlocks.push(n);
+        }
+      });
+      td.__blocks = cellBlocks;
+      trEl.appendChild(td);
+    });
+    table.appendChild(trEl);
+  }
+
+  /* column widths: prefer the first row's cell widths over the grid */
+  var firstRow = table.rows[0];
+  if (firstRow) {
+    var colEls = table.querySelectorAll('colgroup > col');
+    var idx2 = 0;
+    Array.prototype.forEach.call(firstRow.cells, function (cellEl) {
+      if (cellEl.style.width && idx2 < colEls.length) colEls[idx2].style.width = cellEl.style.width;
+      idx2 += cellEl.colSpan || 1;
+    });
+  }
+  var tblW = tblPr ? kid(tblPr, 'tblW') : null;
+  if (tblW && at(tblW, 'w') && at(tblW, 'type', 'dxa') === 'dxa') table.style.width = tw(at(tblW, 'w')) + 'px';
+  var jcT = tblPr ? kid(tblPr, 'jc') : null;
+  if (jcT) {
+    var jv = at(jcT, 'val', 'left');
+    if (jv === 'center') { table.style.marginLeft = 'auto'; table.style.marginRight = 'auto'; }
+    else if (jv === 'right') { table.style.marginLeft = 'auto'; }
+  }
+
+  /* fill cells with content (async) */
+  var tds = table.querySelectorAll('td');
+  for (var ti = 0; ti < tds.length; ti++) {
+    var blocks = tds[ti].__blocks || [];
+    delete tds[ti].__blocks;
+    for (var bi = 0; bi < blocks.length; bi++) {
+      var n = blocks[bi];
+      if (n.localName === 'tbl') {
+        var sub = await this.buildTable(n, ctx);
+        tds[ti].appendChild(sub);
+      } else if (n.localName === 'sdt') {
+        var sc = kid(n, 'sdtContent');
+        if (sc) kids(sc, 'p').forEach(function (pp) { tds[ti].appendChild(this.buildParaSync(pp, ctx)); }, this);
+      } else {
+        tds[ti].appendChild(await this.buildParaInline(n, ctx));
+      }
+    }
+  }
+  return table;
+};
+
+DocxDoc.prototype.buildParaInline = async function (p, ctx) {
+  var st = this.pProps(p);
+  var div = mk('div', 'dp');
+  div.style.margin = '0';
+  div.style.lineHeight = st.lineRule === 'exact' || st.lineRule === 'atLeast'
+    ? ((st.line / 20) * 96 / 72) + 'px'
+    : (((st.line || 240) / 240) * 1.22);
+  div.style.fontSize = (st.sz * 96 / 72).toFixed(2) + 'px';
+  div.style.fontFamily = fontStack(st.font);
+  div.style.color = st.color;
+  div.style.textAlign = st.jc === 'both' ? 'justify' : st.jc === 'center' ? 'center' : st.jc === 'right' ? 'right' : 'left';
+  if (st.shd) div.style.background = st.shd;
+  var segs = [div];
+  await this.appendRuns(div, p, st, ctx, segs);
+  return div;
+};
+
+/* ---------- page assembly ---------- */
+DocxDoc.prototype.render = async function (host, scale) {
+  scale = scale || 1;
+  this.numCounters = {};
+  var S = this.sect;
+  var pageW = S.w, pageH = S.h, mar = S.mar;
+  var avail = pageH - mar.top - mar.bottom;
+  var contentW = pageW - mar.left - mar.right;
+
+  host.innerHTML = '';
+  var outer = mk('div', 'douter', host);
+  var wrap = mk('div', 'dwrap', outer);
+  wrap.style.width = pageW + 'px';
+
+  var pageNo = 0, pageEl = null, contentEl = null;
+  function newPage() {
+    pageNo++;
+    pageEl = mk('div', 'dpage', wrap);
+    pageEl.style.width = pageW + 'px';
+    pageEl.style.height = pageH + 'px';
+    contentEl = mk('div', 'dcontent', pageEl);
+    contentEl.style.left = mar.left + 'px';
+    contentEl.style.top = mar.top + 'px';
+    contentEl.style.width = contentW + 'px';
+    contentEl.style.height = avail + 'px';
+    contentEl.style.overflow = 'hidden';
+    return contentEl;
+  }
+  newPage();
+
+  var blocks = await this.collectBlocks();
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i];
+    if (b.pageBreak && contentEl.childNodes.length) newPage();
+    if (b.el.classList && b.el.classList.contains('dtbl')) {
+      await this.placeTable(b.el, contentEl, avail, newPage);
+      continue;
+    }
+    contentEl.appendChild(b.el);
+    if (contentEl.scrollHeight > avail + 1 && contentEl.childNodes.length > 1) {
+      contentEl.removeChild(b.el);
+      newPage();
+      contentEl.appendChild(b.el);
+    }
+  }
+
+  /* headers / footers */
+  var hdr = await this.headerFooter('header');
+  var ftr = await this.headerFooter('footer');
+  var pages = wrap.querySelectorAll('.dpage');
+  for (var pi = 0; pi < pages.length; pi++) {
+    if (hdr) {
+      var h = hdr.cloneNode(true);
+      h.className = 'dhead';
+      h.style.left = mar.left + 'px';
+      h.style.top = (mar.top * 0.45) + 'px';
+      h.style.width = contentW + 'px';
+      fillPageNo(h, pi + 1);
+      pages[pi].appendChild(h);
+    }
+    if (ftr) {
+      var f = ftr.cloneNode(true);
+      f.className = 'dfoot';
+      f.style.left = mar.left + 'px';
+      f.style.bottom = (mar.bottom * 0.35) + 'px';
+      f.style.width = contentW + 'px';
+      fillPageNo(f, pi + 1);
+      pages[pi].appendChild(f);
+    }
+  }
+  var natH = wrap.offsetHeight;
+  var vw = host.clientWidth || pageW;
+  var left = Math.max(0, Math.round((vw - pageW * scale) / 2));
+  wrap.style.position = 'absolute';
+  wrap.style.left = left + 'px';
+  wrap.style.top = '0px';
+  wrap.style.transformOrigin = 'top left';
+  if (scale !== 1) wrap.style.transform = 'scale(' + scale + ')';
+  outer.style.height = Math.round(natH * scale + 14) + 'px';
+  this.pages = pages;
+  this.pageCount = pages.length;
+  this.wrapEl = wrap;
+  this.natH = natH;
+  return pages.length;
+};
+function fillPageNo(el, n) {
+  el.querySelectorAll('[data-page]').forEach(function (s) { s.textContent = String(n); });
+}
+
+DocxDoc.prototype.placeTable = async function (tbl, contentEl, avail, newPage) {
+  contentEl.appendChild(tbl);
+  while (contentEl.scrollHeight > avail + 1 && tbl.rows.length > 1) {
+    /* how many rows fit? */
+    var rows = Array.prototype.slice.call(tbl.rows);
+    var used = 0, fit = 0;
+    for (var i = 0; i < rows.length; i++) {
+      used += rows[i].getBoundingClientRect().height;
+      if (used <= avail) fit = i + 1;
+    }
+    if (fit === 0) fit = 1;
+    var rest = rows.slice(fit);
+    if (!rest.length) break;
+    var clone = tbl.cloneNode(false);
+    if (tbl.querySelector('colgroup')) clone.appendChild(tbl.querySelector('colgroup').cloneNode(true));
+    var tbody = mk('tbody');
+    rest.forEach(function (r) { tbody.appendChild(r); });
+    clone.appendChild(tbody);
+    contentEl = newPage();
+    tbl = clone;
+    contentEl.appendChild(tbl);
+  }
+};
+
+DocxDoc.prototype.headerFooter = async function (kind) {
+  var sect = kid(this.body, 'sectPr');
+  if (!sect) return null;
+  var refs = kids(sect, kind + 'Reference');
+  if (!refs.length) return null;
+  var r = refs[0];
+  var rid2 = rid(r, 'id');
+  var rel = rid2 ? this.rels.get(rid2) : null;
+  if (!rel) return null;
+  var root = await this.pkg.xml(rel.target);
+  if (!root) return null;
+  var holder = mk('div');
+  var ps = deepl(root, 'p').filter(function (p) { return p.parentNode && p.parentNode.localName !== 'sdtContent' || true; });
+  for (var i = 0; i < Math.min(ps.length, 4); i++) {
+    holder.appendChild(await this.buildParaInline(ps[i], this));
+  }
+  return holder;
+};
+
+DocxDoc.prototype.collectBlocks = async function () {
+  var out = [];
+  var nodes = kids(this.body);
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (n.localName === 'p') {
+      await this.buildParagraph(n, this, out);
+    } else if (n.localName === 'tbl') {
+      var t = await this.buildTable(n, this);
+      out.push({ el: t });
+    } else if (n.localName === 'sdt') {
+      var sc = kid(n, 'sdtContent');
+      if (sc) {
+        var inner = kids(sc);
+        for (var j = 0; j < inner.length; j++) {
+          if (inner[j].localName === 'p') await this.buildParagraph(inner[j], this, out);
+          else if (inner[j].localName === 'tbl') out.push({ el: await this.buildTable(inner[j], this) });
+        }
+      }
+    } else if (n.localName === 'sectPr') {
+      /* section break — new page */
+      out.push({ el: mk('div', 'dbrk'), pageBreak: true });
+    }
+  }
+  return out;
+};
+
+/* ==== xlsx.js ==== */
+/* ===================================================================
+   xlsx.js — Excel workbook renderer (styles, number formats, merges)
+   =================================================================== */
+
+var IDX_COLORS = ['000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+  '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+  '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080',
+  '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF',
+  '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF',
+  '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99',
+  '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696',
+  '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'];
+
+function XlsxDoc() {
+  this.sheets = [];
+  this.title = 'Workbook';
+  this.date1904 = false;
+}
+
+XlsxDoc.prototype.open = async function (zip, name) {
+  var pkg = new Pkg(zip);
+  this.pkg = pkg;
+  this.name = name || 'Workbook';
+  this.wb = await pkg.xml('xl/workbook.xml');
+  if (!this.wb) throw new Error('This file has no Excel workbook part.');
+  this.rels = await pkg.rels('xl/workbook.xml');
+  var pr = deepp(this.wb, 'workbookPr');
+  if (pr && (at(pr, 'date1904') === '1' || at(pr, 'date1904') === 'true')) this.date1904 = true;
+  this.shared = await this.readShared();
+  this.styles = await this.readStyles(await pkg.xml('xl/styles.xml'));
+  this.sheets = kids(kid(this.wb, 'sheets'), 'sheet').map(function (s) {
+    var r = this.rels.get(rid(s, 'id'));
+    return { name: at(s, 'name', 'Sheet'), path: r ? r.target : null };
+  }, this).filter(function (s) { return s.path; });
+  if (!this.sheets.length) throw new Error('The workbook has no sheets.');
+  var core = await pkg.xml('docProps/core.xml');
+  var t = core ? deepp(core, 'title') : null;
+  this.title = (t && t.textContent.trim()) || this.name;
+};
+
+XlsxDoc.prototype.readShared = async function () {
+  var root = await this.pkg.xml('xl/sharedStrings.xml');
+  if (!root) return [];
+  return kids(root, 'si').map(function (si) {
+    var ts = deepl(si, 't');
+    if (!ts.length) return '';
+    if (ts.length === 1) return ts[0].textContent;
+    return ts.map(function (t) { return t.textContent; }).join('');
+  });
+};
+
+function xcolor(node) {
+  if (!node) return null;
+  if (at(node, 'rgb')) {
+    var v = at(node, 'rgb');
+    if (v.length === 8) return '#' + v.slice(2);
+    return '#' + v;
+  }
+  if (at(node, 'theme') != null) return null;      /* resolved by caller if needed */
+  if (at(node, 'indexed') != null) {
+    var i = num(at(node, 'indexed'), 0);
+    return IDX_COLORS[i] ? '#' + IDX_COLORS[i] : null;
+  }
+  return null;
+}
+
+XlsxDoc.prototype.readStyles = function (root) {
+  var out = { numFmts: {}, fonts: [], fills: [], borders: [], xfs: [] };
+  if (!root) return out;
+  var nf = kid(root, 'numFmts');
+  if (nf) kids(nf, 'numFmt').forEach(function (f) { out.numFmts[at(f, 'numFmtId')] = at(f, 'formatCode', ''); });
+  var fonts = kid(root, 'fonts');
+  if (fonts) kids(fonts, 'font').forEach(function (f) {
+    out.fonts.push({
+      b: !!kid(f, 'b'), i: !!kid(f, 'i'), u: kid(f, 'u') ? at(kid(f, 'u'), 'val', 'single') : null,
+      strike: !!kid(f, 'strike'),
+      sz: num(at(kid(f, 'sz'), 'val'), 11),
+      name: at(kid(f, 'name'), 'val', 'Calibri'),
+      color: xcolor(kid(f, 'color')),
+      vert: at(kid(f, 'vertAlign'), 'val', null)
+    });
+  });
+  var fills = kid(root, 'fills');
+  if (fills) kids(fills, 'fill').forEach(function (f) {
+    var pf = kid(f, 'patternFill');
+    if (!pf) { out.fills.push(null); return; }
+    var pt = at(pf, 'patternType', 'none');
+    var fg = xcolor(kid(pf, 'fgColor')), bg = xcolor(kid(pf, 'bgColor'));
+    out.fills.push(pt === 'none' ? null : { type: pt, fg: fg, bg: bg });
+  });
+  var borders = kid(root, 'borders');
+  if (borders) kids(borders, 'border').forEach(function (b) {
+    var o = {};
+    ['left', 'right', 'top', 'bottom'].forEach(function (side) {
+      var e = kid(b, side);
+      if (!e) return;
+      var st = at(e, 'style', null);
+      if (!st) return;
+      o[side] = { style: st, color: xcolor(kid(e, 'color')) || '#000000' };
+    });
+    out.borders.push(o);
+  });
+  var xfs = kid(root, 'cellXfs');
+  if (xfs) kids(xfs, 'xf').forEach(function (x) {
+    var al = kid(x, 'alignment');
+    out.xfs.push({
+      numFmtId: num(at(x, 'numFmtId'), 0),
+      fontId: num(at(x, 'fontId'), 0),
+      fillId: num(at(x, 'fillId'), 0),
+      borderId: num(at(x, 'borderId'), 0),
+      h: al ? at(al, 'horizontal', null) : null,
+      v: al ? at(al, 'vertical', null) : null,
+      wrap: al ? (at(al, 'wrapText') === '1') : false,
+      rot: al ? num(at(al, 'textRotation'), 0) : 0
+    });
+  });
+  return out;
+};
+
+/* ---------- number formatting ---------- */
+var BUILTIN_FMT = {
+  0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 5: '"$"#,##0_);("$"#,##0)',
+  6: '"$"#,##0_);[Red]("$"#,##0)', 7: '"$"#,##0.00_);("$"#,##0.00)', 8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
+  9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??',
+  14: 'dd-mm-yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'dd-mm-yyyy h:mm',
+  37: '#,##0_);(#,##0)', 38: '#,##0_);[Red](#,##0)', 39: '#,##0.00_);(#,##0.00)',
+  40: '#,##0.00_);[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0',
+  48: '##0.0E+0', 49: '@'
+};
+var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function serialToDate(v, d1904) {
+  var base = d1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+  return new Date(base + Math.round(v * 86400000));
+}
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+function isDateFormat(code) {
+  var c = String(code).replace(/\[[^\]]*\]/g, '').replace(/"[^"]*"/g, '');
+  return /[ymdhs]/i.test(c) && !/[#0]/.test(c.replace(/[ymdhs]/gi, ''));
+}
+function fmtDate(v, code, d1904) {
+  var d = serialToDate(v, d1904);
+  var out = '', i = 0, c = String(code);
+  var lower = c.toLowerCase();
+  function tok(t) { return c.substr(i, t.length).toLowerCase() === t; }
+  while (i < c.length) {
+    var rest = lower.slice(i);
+    if (tok('yyyy')) { out += d.getUTCFullYear(); i += 4; }
+    else if (tok('yy')) { out += String(d.getUTCFullYear()).slice(2); i += 2; }
+    else if (tok('mmmm')) { out += MONTHS_FULL[d.getUTCMonth()]; i += 4; }
+    else if (tok('mmm')) { out += MONTHS[d.getUTCMonth()]; i += 3; }
+    else if (tok('mm')) {
+      /* mm after h = minutes */
+      var before = lower.slice(0, i);
+      if (/h:?$/.test(before) || /:h/.test(before)) out += pad2(d.getUTCMinutes());
+      else out += pad2(d.getUTCMonth() + 1);
+      i += 2;
+    }
+    else if (tok('m')) {
+      var b2 = lower.slice(0, i);
+      if (/h:?$/.test(b2)) out += d.getUTCMinutes();
+      else out += d.getUTCMonth() + 1;
+      i += 1;
+    }
+    else if (tok('dddd')) { out += ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]; i += 4; }
+    else if (tok('ddd')) { out += DAYS[d.getUTCDay()]; i += 3; }
+    else if (tok('dd')) { out += pad2(d.getUTCDate()); i += 2; }
+    else if (tok('d')) { out += d.getUTCDate(); i += 1; }
+    else if (tok('hh')) { out += pad2(d.getUTCHours()); i += 2; }
+    else if (tok('h')) { out += d.getUTCHours(); i += 1; }
+    else if (tok('ss')) { out += pad2(d.getUTCSeconds()); i += 2; }
+    else if (tok('s')) { out += d.getUTCSeconds(); i += 1; }
+    else if (tok('am/pm')) { out += d.getUTCHours() < 12 ? 'AM' : 'PM'; i += 5; }
+    else if (tok('a/p')) { out += d.getUTCHours() < 12 ? 'A' : 'P'; i += 3; }
+    else { out += c[i]; i += 1; }
+  }
+  return out;
+}
+function fmtNumber(v, code, d1904) {
+  if (v == null || v === '' || !isFinite(v)) return v == null ? '' : String(v);
+  code = String(code || 'General');
+  if (code === 'General' || code === '@') {
+    if (Math.abs(v) >= 1e11) return v.toExponential(5);
+    var s = String(Math.round(v * 1e10) / 1e10);
+    return s;
+  }
+  var sections = code.split(';');
+  var sec = sections[0];
+  if (v < 0 && sections[1]) { sec = sections[1]; v = Math.abs(v); }
+  else if (v === 0 && sections[2]) sec = sections[2];
+  sec = sec.replace(/\[[^\]]*\]/g, '');
+  if (isDateFormat(sec)) return fmtDate(v, sec, d1904);
+  var pct = sec.indexOf('%') >= 0;
+  if (pct) v = v * 100;
+  var sci = /E[+-]/i.test(sec);
+  var m = sec.match(/[0#]+(?:[.,][0#]+)?/);
+  if (sci) {
+    var decs0 = m && m[0].indexOf('.') >= 0 ? m[0].split('.')[1].length : 0;
+    var e = v.toExponential(decs0);
+    var lit = sec.replace(/[0#.,E+\-]+/gi, '');
+    return e.toUpperCase() + (lit ? lit.replace(/["%]/g, '') : '');
+  }
+  var decs = 0, thousands = false;
+  if (m) {
+    var mm = m[0];
+    thousands = mm.indexOf(',') >= 0;
+    decs = mm.indexOf('.') >= 0 ? mm.split('.')[1].length : 0;
+  }
+  var out = Math.abs(v).toFixed(decs);
+  if (thousands) {
+    var parts = out.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    out = parts.join('.');
+  }
+  /* literals around the number */
+  var pre = sec.slice(0, sec.indexOf(m ? m[0] : ''));
+  var post = m ? sec.slice(sec.indexOf(m[0]) + m[0].length) : '';
+  function clean(t) {
+    return t.replace(/"([^"]*)"/g, '$1').replace(/\\(.)/g, '$1').replace(/_./g, ' ').replace(/\*./g, '').replace(/[\[\]]/g, '');
+  }
+  var res = clean(pre) + out + clean(post);
+  if (pct && res.indexOf('%') < 0) res += '%';
+  if (v < 0 && !sections[1]) res = '-' + res;
+  return res.trim() === '' ? out : res;
+}
+
+/* ---------- sheet ---------- */
+function colToNum(s) {
+  var n = 0;
+  for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+  return n;
+}
+function numToCol(n) {
+  var s = '';
+  while (n > 0) { var r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+function splitRef(ref) {
+  var m = /^([A-Z]+)(\d+)$/.exec(ref || '');
+  return m ? { c: colToNum(m[1]), r: parseInt(m[2], 10) } : null;
+}
+
+XlsxDoc.prototype.cellText = function (c, xf) {
+  var t = at(c, 't', 'n');
+  var vEl = kid(c, 'v');
+  var raw = vEl ? vEl.textContent : null;
+  if (t === 's') {
+    if (raw == null) return '';
+    return this.shared[num(raw, 0)] || '';
+  }
+  if (t === 'inlineStr') {
+    return deepl(c, 't').map(function (x) { return x.textContent; }).join('');
+  }
+  if (t === 'str') return raw == null ? '' : raw;
+  if (t === 'b') return raw === '1' ? 'TRUE' : 'FALSE';
+  if (t === 'e') return raw || '';
+  if (raw == null) return '';
+  var v = parseFloat(raw);
+  if (!isFinite(v)) return raw;
+  var fmt = this.fmtFor(xf);
+  return fmtNumber(v, fmt, this.date1904);
+};
+
+XlsxDoc.prototype.fmtFor = function (xf) {
+  if (!xf) return 'General';
+  if (this.styles.numFmts[xf.numFmtId] != null) return this.styles.numFmts[xf.numFmtId];
+  return BUILTIN_FMT[xf.numFmtId] != null ? BUILTIN_FMT[xf.numFmtId] : 'General';
+};
+
+XlsxDoc.prototype.renderSheet = async function (idx, host) {
+  var sheet = this.sheets[idx];
+  var root = await this.pkg.xml(sheet.path);
+  host.innerHTML = '';
+  if (!root) { host.appendChild(mk('div', 'xerr')).textContent = 'Sheet could not be read.'; return 0; }
+
+  var sd = kid(root, 'sheetData');
+  var rows = sd ? kids(sd, 'row') : [];
+  var cols = {};
+  var colsNode = kid(root, 'cols');
+  if (colsNode) kids(colsNode, 'col').forEach(function (c) {
+    var min = num(at(c, 'min'), 1), max = num(at(c, 'max'), 1);
+    var w = num(at(c, 'width'), 8.43), hidden = at(c, 'hidden') === '1';
+    for (var i = min; i <= Math.min(max, 200); i++) cols[i] = { w: w, hidden: hidden };
+  });
+
+  var grid = {}, maxC = 1, maxR = 1, cellCount = 0;
+  rows.forEach(function (r) {
+    var rn = num(at(r, 'r'), 0);
+    if (!rn) return;
+    var rowHidden = at(r, 'hidden') === '1';
+    var ht = at(r, 'ht') != null ? num(at(r, 'ht'), 15) : null;
+    grid[rn] = { cells: {}, hidden: rowHidden, ht: ht };
+    kids(r, 'c').forEach(function (c) {
+      var ref = splitRef(at(c, 'r', ''));
+      if (!ref) return;
+      grid[rn].cells[ref.c] = c;
+      if (ref.c > maxC) maxC = ref.c;
+      if (rn > maxR) maxR = rn;
+      cellCount++;
+    });
+  });
+
+  /* merges */
+  var merges = {};
+  var mc = kid(root, 'mergeCells');
+  if (mc) kids(mc, 'mergeCell').forEach(function (m) {
+    var parts = at(m, 'ref', '').split(':');
+    var a = splitRef(parts[0]), b = splitRef(parts[1] || parts[0]);
+    if (!a || !b) return;
+    merges[a.r + ':' + a.c] = { rs: b.r - a.r + 1, cs: b.c - a.c + 1 };
+    for (var r2 = a.r; r2 <= b.r; r2++) for (var c2 = a.c; c2 <= b.c; c2++)
+      if (!(r2 === a.r && c2 === a.c)) merges['x' + r2 + ':' + c2] = 1;
+    if (b.c > maxC) maxC = b.c;
+    if (b.r > maxR) maxR = b.r;
+  });
+
+  var LIMIT_R = 4000, LIMIT_C = 120;
+  var truncated = false;
+  if (maxR > LIMIT_R) { maxR = LIMIT_R; truncated = true; }
+  if (maxC > LIMIT_C) { maxC = LIMIT_C; truncated = true; }
+
+  var showGrid = true;
+  var sv = deepp(root, 'sheetView');
+  if (sv && at(sv, 'showGridLines') === '0') showGrid = false;
+
+  var table = mk('table', 'xtbl');
+  table.style.borderCollapse = 'collapse';
+  table.style.tableLayout = 'fixed';
+  var cg = mk('colgroup');
+  var gcol = mk('col');
+  gcol.style.width = '44px';
+  cg.appendChild(gcol);
+  for (var ci = 1; ci <= maxC; ci++) {
+    var col = mk('col');
+    var w = cols[ci] ? cols[ci].w : 8.43;
+    col.style.width = Math.max(24, Math.round(w * 7 + 5)) + 'px';
+    cg.appendChild(col);
+  }
+  table.appendChild(cg);
+
+  /* column letter header */
+  var thead = mk('thead');
+  var htr = mk('tr');
+  var corner = mk('th', 'xcorner');
+  corner.style.height = '22px';
+  htr.appendChild(corner);
+  for (var c3 = 1; c3 <= maxC; c3++) {
+    var th = mk('th', 'xcol');
+    th.textContent = numToCol(c3);
+    htr.appendChild(th);
+  }
+  thead.appendChild(htr);
+  table.appendChild(thead);
+
+  var tbody = mk('tbody');
+  for (var r3 = 1; r3 <= maxR; r3++) {
+    var rowDef = grid[r3];
+    if (rowDef && rowDef.hidden) continue;
+    var tr = mk('tr');
+    if (rowDef && rowDef.ht) tr.style.height = Math.round(rowDef.ht * 96 / 72) + 'px';
+    var thn = mk('th', 'xrow');
+    thn.textContent = r3;
+    tr.appendChild(thn);
+    for (var c4 = 1; c4 <= maxC; c4++) {
+      if (merges['x' + r3 + ':' + c4]) continue;
+      var td = mk('td', 'xcell');
+      var mg = merges[r3 + ':' + c4];
+      if (mg) { if (mg.cs > 1) td.colSpan = mg.cs; if (mg.rs > 1) td.rowSpan = mg.rs; }
+      var cell = rowDef && rowDef.cells[c4];
+      var xf = null;
+      if (cell) {
+        var sIdx = num(at(cell, 's'), 0);
+        xf = this.styles.xfs[sIdx] || null;
+        var txt = this.cellText(cell, xf);
+        if (txt !== '' && txt != null) td.textContent = txt;
+      }
+      /* Excel's default alignment: numbers right, text left, booleans centred */
+      var ctype = cell ? at(cell, 't', 'n') : 'n';
+      td.style.textAlign = (ctype === 'n' || ctype === 'd') ? 'right'
+        : (ctype === 'b' || ctype === 'e') ? 'center' : 'left';
+      if (xf) {
+        var font = this.styles.fonts[xf.fontId];
+        if (font) {
+          if (font.b) td.style.fontWeight = '700';
+          if (font.i) td.style.fontStyle = 'italic';
+          if (font.u) td.style.textDecoration = 'underline';
+          if (font.strike) td.style.textDecoration = (font.u ? 'underline ' : '') + 'line-through';
+          td.style.fontSize = (font.sz * 96 / 72).toFixed(1) + 'px';
+          td.style.fontFamily = fontStack(font.name);
+          if (font.color) td.style.color = font.color;
+        }
+        var fill = this.styles.fills[xf.fillId];
+        if (fill && fill.fg) td.style.background = fill.fg;
+        var bd = this.styles.borders[xf.borderId];
+        if (bd) {
+          ['left', 'right', 'top', 'bottom'].forEach(function (side) {
+            var b2 = bd[side];
+            if (!b2) return;
+            td.style['border' + side.charAt(0).toUpperCase() + side.slice(1)] = borderCssX(b2);
+          });
+        }
+        if (xf.h) td.style.textAlign = xf.h === 'center' || xf.h === 'centerContinuous' ? 'center'
+          : xf.h === 'right' ? 'right' : xf.h === 'justify' ? 'justify' : 'left';
+        if (xf.v) td.style.verticalAlign = xf.v === 'center' ? 'middle' : xf.v === 'top' ? 'top' : 'bottom';
+        if (xf.wrap) { td.style.whiteSpace = 'pre-wrap'; td.style.wordBreak = 'break-word'; }
+      }
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  var scroller = mk('div', 'xscroll', host);
+  var inner = mk('div', 'xinner', scroller);
+  inner.appendChild(table);
+  if (!showGrid) table.classList.add('nogrid');
+  if (truncated) {
+    var note = mk('div', 'xnote', host);
+    note.textContent = 'Showing the first ' + maxR + ' rows \u00d7 ' + maxC + ' columns of this sheet.';
+  }
+  return cellCount;
+};
+
+function borderCssX(b) {
+  var w = b.style === 'thick' ? 2 : b.style === 'medium' ? 1.5 : b.style === 'double' ? 3 : 1;
+  var style = b.style.indexOf('dash') >= 0 ? 'dashed' : b.style.indexOf('dot') >= 0 ? 'dotted' : b.style === 'double' ? 'double' : 'solid';
+  return w + 'px ' + style + ' ' + (b.color || '#000000');
+}
+
+/* ==== app.js ==== */
+/* ===================================================================
+   app.js — one shell for .docx / .xlsx / .pptx
+   =================================================================== */
+
+var BUILD = 'v1.hu025 · 2026-12-13 20:29Z';
+
+var app = {
+  kind: null, doc: null, zoom: 1, index: 0, fit: 1,
+  pageH: 0, pages: 0, wrap: null
+};
+
+function $(id) { return document.getElementById(id); }
+
+/* ---------- detection ---------- */
+function isOle(buf) {
+  var b = new Uint8Array(buf, 0, Math.min(8, buf.byteLength));
+  return b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0;
+}
+
+function detect(z) {
+  if (z.has('word/document.xml')) return 'docx';
+  if (z.has('xl/workbook.xml')) return 'xlsx';
+  if (z.has('ppt/presentation.xml')) return 'pptx';
+  return null;
+}
+
+/* ---------- open ---------- */
+async function openBuffer(buf, name) {
+  $('errbox').classList.remove('on');
+  app.loading = true;
+  if (isOle(buf)) {
+    throw new Error('This is an old Office 97-2003 file (.doc/.xls/.ppt). Open it in Office and save as .docx / .xlsx / .pptx first.');
+  }
+  var zip = new Zip(buf);
+  var kind = detect(zip);
+  if (!kind) throw new Error('Not a Word, Excel or PowerPoint file — no recognisable document part inside.');
+  var base = (name || '').replace(/\.(docx|docm|dotx|xlsx|xlsm|xltx|pptx|pptm|ppsx|potx)$/i, '') || 'Untitled';
+
+  app.kind = kind;
+  app.zoom = 1;
+  app.index = 0;
+  app.pages = 0;
+
+  if (kind === 'docx') {
+    var d = new DocxDoc();
+    await d.open(zip, base);
+    app.doc = d;
+    await renderDocx(true);
+  } else if (kind === 'xlsx') {
+    var x = new XlsxDoc();
+    await x.open(zip, base);
+    app.doc = x;
+    buildTabs();
+    await renderSheet(0);
+  } else {
+    var v = new Viewer();
+    await v.open(buf, base);
+    app.doc = v;
+    await renderSlide(true);
+  }
+  $('empty').style.display = 'none';
+  document.title = app.doc.title + ' · Office Viewer';
+  app.loading = false;
+  updateChrome();
+}
+
+/* ---------- docx ---------- */
+async function renderDocx(reset) {
+  var host = $('docxHost');
+  host.style.display = 'block';
+  $('slideHost').style.display = 'none';
+  $('xlsxHost').style.display = 'none';
+  var vw = $('viewport').clientWidth;
+  if (reset) app.fit = Math.min(1, (vw - 20) / app.doc.sect.w);
+  app.zoom = app.fit * (app.userZoom || 1);
+  app.pages = await app.doc.render(host, app.zoom);
+  app.wrap = host.querySelector('.dwrap');
+  app.pageH = (app.doc.sect.h + 18) * app.zoom;
+  host.scrollTop = 0;
+  app.index = 0;
+  updateChrome();
+}
+
+/* ---------- xlsx ---------- */
+function buildTabs() {
+  var tabs = $('tabs');
+  tabs.innerHTML = '';
+  app.doc.sheets.forEach(function (s, i) {
+    var b = mk('button', 'tab', tabs);
+    b.textContent = s.name;
+    if (i === app.index) b.classList.add('on');
+    b.onclick = function () { app.index = i; renderSheet(i); };
+  });
+}
+
+async function renderSheet(i) {
+  $('docxHost').style.display = 'none';
+  $('slideHost').style.display = 'none';
+  var host = $('xlsxHost');
+  host.style.display = 'block';
+  await app.doc.renderSheet(i, host);
+  var inner = host.querySelector('.xinner');
+  if (inner) {
+    var z = app.userZoom || 1;
+    inner.style.transformOrigin = '0 0';
+    inner.style.transform = z === 1 ? '' : 'scale(' + z + ')';
+    var t = host.querySelector('.xtbl');
+    if (t && z !== 1) {
+      inner.style.width = (t.offsetWidth * z) + 'px';
+      inner.style.height = (t.offsetHeight * z) + 'px';
+    }
+  }
+  Array.prototype.forEach.call($('tabs').children, function (b, k) {
+    b.classList.toggle('on', k === i);
+  });
+  updateChrome();
+}
+
+/* ---------- pptx ---------- */
+async function renderSlide(reset) {
+  var host = $('slideHost');
+  host.style.display = 'block';
+  $('docxHost').style.display = 'none';
+  $('xlsxHost').style.display = 'none';
+  var v = app.doc;
+  if (!v || !v.slides || !v.slides.length) return;
+  if (reset) {
+    var vw = $('viewport').clientWidth, vh = $('viewport').clientHeight;
+    app.fit = Math.min(vw / v.slideW, vh / v.slideH) * 0.98;
+  }
+  v.scale = app.fit * (app.userZoom || 1);
+  host.style.transformOrigin = '0 0';
+  host.style.transform = 'translate(' + app.panX + 'px,' + app.panY + 'px)';
+  await renderSlideTo(host, v, app.index);
+  updateChrome();
+}
+
+/* ---------- chrome ---------- */
+function updateChrome() {
+  var d = app.doc;
+  $('doctitle').textContent = d ? d.title : 'Office Viewer';
+  var sub = $('subtitle');
+  var badge = { docx: 'Word document', xlsx: 'Excel workbook', pptx: 'PowerPoint presentation' }[app.kind] || '';
+  if (d) {
+    if (app.kind === 'docx') badge += ' · ' + app.pages + (app.pages === 1 ? ' page' : ' pages');
+    if (app.kind === 'xlsx') badge += ' · ' + d.sheets.length + (d.sheets.length === 1 ? ' sheet' : ' sheets');
+    if (app.kind === 'pptx') badge += ' · ' + d.slides.length + (d.slides.length === 1 ? ' slide' : ' slides');
+  }
+  sub.textContent = badge || '.docx · .xlsx · .pptx';
+  var isPptx = app.kind === 'pptx', isDocx = app.kind === 'docx', isXlsx = app.kind === 'xlsx';
+  $('prev').style.display = isXlsx ? 'none' : '';
+  $('next').style.display = isXlsx ? 'none' : '';
+  $('notesBtn').style.display = isPptx ? '' : 'none';
+  $('zoomOut').style.display = isXlsx || isDocx ? '' : 'none';
+  $('zoomIn').style.display = isXlsx || isDocx ? '' : 'none';
+  $('tabs').style.display = isXlsx ? 'flex' : 'none';
+  if (!d) {
+    $('counter').textContent = '–';
+    ['prev', 'next', 'notesBtn', 'zoomOut', 'zoomIn', 'zoomLbl'].forEach(function (id) {
+      $(id).style.display = 'none';
+    });
+    return;
+  }
+  if (isPptx) $('counter').textContent = (app.index + 1) + ' / ' + d.slides.length;
+  else if (isDocx) $('counter').textContent = 'p ' + (app.index + 1) + ' / ' + app.pages;
+  else $('counter').textContent = d.sheets[app.index].name;
+  $('prev').disabled = isPptx ? app.index === 0 : app.index === 0;
+  $('next').disabled = isPptx ? app.index >= d.slides.length - 1 : app.index >= app.pages - 1;
+  $('zoomLbl').textContent = Math.round((app.userZoom || 1) * 100) + '%';
+  $('zoomLbl').style.display = isXlsx || isDocx ? '' : 'none';
+}
+
+/* ---------- navigation ---------- */
+async function go(d) {
+  if (!app.doc) return;
+  if (app.kind === 'pptx') {
+    var n = app.index + d;
+    if (n < 0 || n >= app.doc.slides.length) return;
+    app.index = n; app.panX = 0; app.panY = 0;
+    await renderSlide(false);
+  } else if (app.kind === 'docx') {
+    var m = Math.max(0, Math.min(app.pages - 1, app.index + d));
+    app.index = m;
+    $('docxHost').scrollTop = m * app.pageH;
+    updateChrome();
+  }
+}
+
+function setZoom(f) {
+  if (!app.doc) return;
+  app.userZoom = Math.max(0.4, Math.min(3, (app.userZoom || 1) * f));
+  if (app.kind === 'docx') renderDocx(false);
+  else if (app.kind === 'xlsx') renderSheet(app.index);
+  else renderSlide(true);
+}
+
+/* ---------- sheet overlay ---------- */
+async function buildSheet() {
+  var el = $('sheet');
+  el.innerHTML = '';
+  var head = mk('div', 'sheethead', el);
+  var d = app.doc;
+  mk('span', '', head).textContent = app.kind === 'pptx' ? d.slides.length + ' slides'
+    : app.kind === 'docx' ? app.pages + ' pages' : d.sheets.length + ' sheets';
+  var close = mk('button', 'x', head);
+  close.textContent = 'Close';
+  close.onclick = function () { el.classList.remove('on'); };
+  var grid = mk('div', 'grid', el);
+  if (app.kind === 'pptx') {
+    for (var i = 0; i < d.slides.length; i++) {
+      (function (i) {
+        var cell = mk('button', 'cell', grid);
+        mk('div', 'num', cell).textContent = i + 1;
+        var lab = mk('div', 'lab', cell);
+        lab.textContent = '…';
+        d.titleOf(i).then(function (t) { lab.textContent = t || 'Slide ' + (i + 1); });
+        cell.onclick = function () { app.index = i; el.classList.remove('on'); renderSlide(true); };
+      })(i);
+    }
+  } else if (app.kind === 'docx') {
+    for (var p = 0; p < app.pages; p++) {
+      (function (p) {
+        var cell = mk('button', 'cell', grid);
+        mk('div', 'num', cell).textContent = 'Page ' + (p + 1);
+        cell.onclick = function () {
+          app.index = p; $('docxHost').scrollTop = p * app.pageH;
+          el.classList.remove('on'); updateChrome();
+        };
+      })(p);
+    }
+  } else {
+    d.sheets.forEach(function (s, i) {
+      var cell = mk('button', 'cell', grid);
+      mk('div', 'num', cell).textContent = 'Sheet';
+      mk('div', 'lab', cell).textContent = s.name;
+      cell.onclick = function () { el.classList.remove('on'); renderSheet(i); };
+    });
+  }
+  el.classList.add('on');
+}
+
+/* ---------- notes ---------- */
+async function toggleNotes() {
+  var el = $('notes');
+  if (el.classList.contains('on')) { el.classList.remove('on'); return; }
+  el.textContent = 'Loading notes…';
+  el.classList.add('on');
+  var t = await app.doc.notes(app.index);
+  el.textContent = t || 'No speaker notes on this slide.';
+}
+
+/* ---------- errors ---------- */
+function showError(e) {
+  var box = $('errbox');
+  box.innerHTML = '';
+  mk('h2', '', box).textContent = 'Could not open this file';
+  mk('p', '', box).textContent = String((e && e.message) || e);
+  box.classList.add('on');
+}
+
+async function loadFile(file) {
+  $('drop').classList.remove('on');
+  $('spinner').classList.add('on');
+  try {
+    var buf = await file.arrayBuffer();
+    await openBuffer(buf, file.name);
+  } catch (e) {
+    showError(e);
+  }
+  $('spinner').classList.remove('on');
+}
+
+/* ---------- boot ---------- */
+window.addEventListener('DOMContentLoaded', function () {
+  $('openBtn').onclick = function () { $('file').click(); };
+  $('openBtn2').onclick = function () { $('file').click(); };
+  $('file').onchange = function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (f) loadFile(f);
+    e.target.value = '';
+  };
+  $('prev').onclick = function () { go(-1); };
+  $('next').onclick = function () { go(1); };
+  $('notesBtn').onclick = toggleNotes;
+  $('listBtn').onclick = function () { if (app.doc) buildSheet(); };
+  $('zoomIn').onclick = function () { setZoom(1.2); };
+  $('zoomOut').onclick = function () { setZoom(1 / 1.2); };
+  $('errbox').onclick = function () { $('errbox').classList.remove('on'); };
+  $('stamp').textContent = 'build ' + BUILD;
+
+  $('docxHost').addEventListener('scroll', function () {
+    if (app.kind !== 'docx') return;
+    var p = Math.floor($('docxHost').scrollTop / app.pageH);
+    p = Math.max(0, Math.min(app.pages - 1, p));
+    if (p !== app.index) { app.index = p; updateChrome(); }
+  });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.add('on'); });
+  });
+  document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) $('drop').classList.remove('on'); });
+  document.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (!app.doc) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+    else if (e.key === 'Escape') { $('sheet').classList.remove('on'); $('notes').classList.remove('on'); $('errbox').classList.remove('on'); }
+  });
+
+  /* swipe for slides */
+  var sx = 0, sy = 0, tracking = false;
+  var vp = $('viewport');
+  vp.addEventListener('touchstart', function (e) {
+    if (app.kind !== 'pptx' || e.touches.length !== 1) return;
+    tracking = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  vp.addEventListener('touchend', function (e) {
+    if (!tracking || app.kind !== 'pptx') return;
+    tracking = false;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 55 && Math.abs(dy) < Math.abs(dx) * 0.7) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
+  var rt;
+  window.addEventListener('resize', function () {
+    clearTimeout(rt);
+    rt = setTimeout(function () {
+      if (!app.doc || app.loading) return;
+      if (app.kind === 'docx') renderDocx(true);
+      else if (app.kind === 'pptx') renderSlide(true);
+    }, 180);
+  });
+
+  var q = new URLSearchParams(location.search);
+  if (q.get('src')) {
+    fetch(q.get('src')).then(function (r) { return r.arrayBuffer(); })
+      .then(function (b) { return openBuffer(b, decodeURIComponent(q.get('src')).split('/').pop()); })
+      .catch(showError);
+  }
+  window.__app = app;
+  window.__open = openBuffer;
+  window.__err = showError;
+  window.__x = { kid: kid, at: at, deepp: deepp, num: num, kids: kids };
+});
+
+})();
+</script>
+
+<script>
+/* ---------- installable app: service worker, file handlers, share target ---------- */
+(function () {
+  if (location.protocol === 'file:') return;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  }
+  function open(buf, name) { return window.__open(buf, name); }
+  function fail(e) { if (window.__err) window.__err(e); }
+
+  /* file received through the Android share sheet (POSTed to ./share) */
+  (async function () {
+    var q = new URLSearchParams(location.search);
+    if (q.get('shared') !== '1') return;
+    try {
+      var c = await caches.open('ov-shared');
+      var res = await c.match('/__shared');
+      if (!res) return;
+      var name = decodeURIComponent(res.headers.get('x-name') || 'shared');
+      var buf = await res.arrayBuffer();
+      await c.delete('/__shared');
+      history.replaceState({}, '', './');
+      await open(buf, name);
+    } catch (e) { /* nothing shared after all */ }
+  })();
+
+  /* opened from "Open with" / a file manager */
+  if ('launchQueue' in window && typeof LaunchParams !== 'undefined' && 'files' in LaunchParams.prototype) {
+    launchQueue.setConsumer(async function (params) {
+      if (!params.files || !params.files.length) return;
+      try {
+        var f = await params.files[0].getFile();
+        await open(await f.arrayBuffer(), f.name);
+      } catch (e) { fail(e); }
+    });
+  }
+})();
+</script>
+</body>
+</html>
